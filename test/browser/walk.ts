@@ -85,10 +85,41 @@ async function playGuide(page: Page, name: string, pictures: number[] = []) {
   return titles;
 }
 
+/** The six war days, down to the smallest phones: the same width, evenly apart, no word cut off. */
+async function checkDays(page: Page, name: string) {
+  const size = page.viewportSize()!;
+  const states = new Set<string>();
+  const bad: string[] = [];
+  for (const width of [320, 360, 390, 430, 768, 1360]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.waitForTimeout(150);
+    const days = await page.locator("[data-day]").evaluateAll((all) =>
+      all.map((li) => {
+        const [block, word] = [li.firstElementChild!, li.firstElementChild!.lastElementChild!];
+        const [b, li_] = [block.getBoundingClientRect(), li.getBoundingClientRect()];
+        const range = document.createRange();
+        range.selectNodeContents(word);
+        const w = range.getBoundingClientRect();
+        return { state: (li as HTMLElement).dataset.day!, left: li_.left, width: b.width, fits: w.left >= b.left + 1 && w.right <= b.right - 1 && w.bottom <= b.bottom };
+      }),
+    );
+    const near = (list: number[]) => Math.max(...list) - Math.min(...list) < 1;
+    if (days.length !== 6 || !near(days.map((d) => d.width)) || !near(days.slice(1).map((d, i) => d.left - days[i]!.left))) bad.push(`uneven at ${width}`);
+    for (const d of days) {
+      states.add(d.state);
+      if (!d.fits) bad.push(`${d.state} is cut at ${width}`);
+    }
+    if (width === 320) await page.locator("ol:has([data-day])").screenshot({ path: `${OUT}/days-${name.replace(/\W+/g, "-")}-320.png` });
+  }
+  await page.setViewportSize(size);
+  check(bad.length === 0, `the war days are even and readable on ${name} (${[...states].join(", ")})${bad.length ? `: ${bad.join(", ")}` : ""}`);
+}
+
 /* The first run, by hand */
 const owner = await open(DESKTOP);
 await owner.goto(APP);
 await shot(owner, "landing-desktop");
+await checkDays(owner, "the front page");
 await owner.getByRole("link", { name: "Start your clan" }).click();
 await shot(owner, "sign-up-desktop");
 await signUp(owner, "Brannock");
@@ -109,6 +140,8 @@ await owner.getByRole("button", { name: "Show this page's guide" }).click();
 check((await playGuide(owner, "war-replay-desktop")).length === firstSteps.length - 1, "until they press Guide");
 await skipGuides(owner);
 await owner.reload();
+await owner.getByRole("heading", { name: "This week's war" }).waitFor();
+await checkDays(owner, "a new clan's War page");
 await owner.getByRole("link", { name: "Members" }).first().click();
 await owner.getByRole("button", { name: "Invite members" }).click();
 await owner.getByRole("button", { name: /invite link/ }).click();
