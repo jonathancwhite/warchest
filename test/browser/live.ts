@@ -3,6 +3,7 @@
  *
  *   APP=https://... npx tsx test/browser/live.ts
  */
+import { fileURLToPath } from "node:url";
 import chromium from "@sparticuz/chromium";
 import { chromium as browserType } from "playwright-core";
 import type { ClanDetail, Invite, MemberResources, Plan } from "../../shared/api.js";
@@ -85,6 +86,14 @@ try {
     await page.getByRole("heading", { level: 1, name: heading }).waitFor({ timeout: 15_000 });
     check(true, `the ${path.slice(1) || "war"} page opens on a phone`);
   }
+  await page.goto(`${APP}/c${clan.replace("/clans", "")}/resources`);
+  await page.getByRole("button", { name: "Fill in from screenshots" }).click();
+  const sent: string[] = [];
+  page.on("request", (request) => request.method() !== "GET" && sent.push(request.url()));
+  await page.getByLabel("Screenshots", { exact: true }).setInputFiles(["main", "skills", "pets", "mounts"].map((n) => fileURLToPath(new URL(`../shots/${n}.png`, import.meta.url))));
+  await page.getByRole("button", { name: "Add another picture" }).waitFor({ timeout: 60_000 });
+  check((await page.getByLabel("Meat level in the picture").inputValue()) === "34" && (await page.getByRole("dialog").getByLabel("Hammers").inputValue()) === "7,348", "screenshots are read on a phone");
+  check(sent.length === 0, "and nothing is sent while they are");
   await browser.close();
 } catch (error) {
   problems.push(String(error));
