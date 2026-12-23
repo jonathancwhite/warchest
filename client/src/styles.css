@@ -80,15 +80,16 @@
   --color-ring: var(--ring);
   --color-ours: var(--ours);
   --color-theirs: var(--theirs);
-  --color-common: oklch(0.68 0.02 265);
-  --color-rare: oklch(0.65 0.15 250);
-  --color-epic: oklch(0.63 0.2 300);
-  --color-legendary: oklch(0.77 0.15 80);
-  --color-ultimate: oklch(0.63 0.2 25);
-  --color-mythic: oklch(0.67 0.21 350);
-  --color-heroic: oklch(0.72 0.12 195);
-  --color-infinite: oklch(0.55 0.19 275);
-  --color-eternal: oklch(0.8 0.19 130);
+  /* The colors the game gives each rarity, toned to read on light and dark. */
+  --color-common: oklch(0.72 0.01 265);
+  --color-rare: oklch(0.74 0.13 225);
+  --color-epic: oklch(0.76 0.19 150);
+  --color-legendary: oklch(0.77 0.15 85);
+  --color-ultimate: oklch(0.65 0.21 22);
+  --color-mythic: oklch(0.65 0.23 310);
+  --color-heroic: oklch(0.67 0.2 42);
+  --color-infinite: oklch(0.6 0.19 255);
+  --color-eternal: oklch(0.8 0.2 125);
 }
 
 @layer base {

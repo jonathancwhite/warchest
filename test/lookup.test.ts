@@ -80,6 +80,9 @@ describe.each(stores)("game lookup (%s)", (_name, makeStore) => {
     expect(game.reads).toHaveLength(4 * 51);
     expect(busiest(game.reads)).toBeLessThanOrEqual(READS.limit);
     expect(READS.limit).toBeLessThan(ALLOWED_PER_MINUTE);
+    // One by one, too: never a handful at once.
+    const times = game.reads.map((r) => r.at).sort((a, b) => a - b);
+    expect(Math.min(...times.slice(1).map((t, i) => t - times[i]!))).toBeGreaterThanOrEqual(READS.gapMs);
   }, 60_000);
 
   it("holds when many servers ask for the last reads at the same moment", async () => {
@@ -153,7 +156,7 @@ describe.each(stores)("game lookup (%s)", (_name, makeStore) => {
     expect(upkeep).toBe(READS.upkeep);
     await s.clan("a", playersOf("a"));
     await run([s], 6_000);
-    expect(game.reads.length).toBe(READS.limit);
+    expect(game.reads.length).toBeGreaterThan(upkeep);
     expect(game.reads.slice(upkeep).every((r) => r.what.startsWith("clan/a") || r.what.startsWith("player/a"))).toBe(true);
   }, 30_000);
 
@@ -168,6 +171,12 @@ describe.each(stores)("game lookup (%s)", (_name, makeStore) => {
     expect(gaps[1]).toBeGreaterThanOrEqual(30_000);
     expect(gaps[2]).toBeGreaterThanOrEqual(60_000);
     expect((await store.copies("clan", ["a"]))[0]?.data?.name).toBe("Clan a");
+  });
+  it("counts reads that fail together as one failure", async () => {
+    const slow = createLookup({ store: { ...store, permit: async () => ({ ok: true }) }, connector: { read: async () => { await new Promise((done) => setTimeout(done, 5)); throw new Error("down"); } }, now });
+    await slow.clan("a", ["a-1", "a-2"]);
+    await Promise.all([slow.step(), slow.step(), slow.step()]);
+    expect(await store.pausedFor()).toBeLessThanOrEqual(30_000);
   });
   it("waits as long as the game asks it to", async () => {
     const s = server();

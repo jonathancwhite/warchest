@@ -15,7 +15,7 @@ players with a key each, so a member picks their name from the roster, or a lead
 ## How it stays under 50
 
 - Every read is one request and one row in Postgres, counted under a lock, so all copies of the server share one count. Tries that fail count too.
-- At most 45 reads in any 65 seconds. Upkeep that nobody is waiting for stops at 30.
+- Reads go out one by one, 1.5 seconds apart, because the source turns away a handful at once. At most 45 in any 65 seconds. Upkeep that nobody is waiting for stops at 30.
 - A failure holds back every read: 15 seconds, doubling up to half an hour. If the source says how long to wait, we wait that long.
 - If the source turns us away or shows a page instead of a record, reading stops for six hours at a time and the log says so.
 - Asking for the same thing twice makes one entry in the line. A person who is waiting goes ahead of upkeep.

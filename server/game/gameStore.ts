@@ -27,19 +27,29 @@ export interface GameStore {
   release(job: Job, after?: { waitMs: number }): Promise<void>;
   finish(job: Job): Promise<void>;
 
-  /** Counts one read if fewer than `limit` were made in the last `windowMs`. Otherwise says how long to wait. */
-  permit(limit: number, windowMs: number): Promise<{ ok: true } | { ok: false; waitMs: number }>;
-  /** Holds every read back for a while. `failures` is how many went wrong in a row. */
-  pause(waitMs: number): Promise<void>;
+  /** Counts one read if fewer than `limit` were made in the last `windowMs`, and none in the last `gapMs`. Otherwise says how long to wait. */
+  permit(limit: number, windowMs: number, gapMs?: number): Promise<{ ok: true } | { ok: false; waitMs: number }>;
+  /**
+   * Holds every read back after a failure: a while the first time, twice as long each time after that, and at least as
+   * long as the source asked for. Reads that fail together count as one failure. Answers how long.
+   */
+  trouble(askedMs?: number): Promise<number>;
   /** How much longer reads are held back. */
   pausedFor(): Promise<number>;
-  failed(): Promise<number>;
   worked(): Promise<void>;
 
   /** Game ids of clans here that someone opened since then, and players their members named. */
   watched(since: Date): Promise<{ clans: string[]; players: string[] }>;
   /** Drops copies of clans and players nobody here is tied to any more. */
   tidy(): Promise<void>;
+}
+
+const BACKOFF = { first: 15_000, most: 30 * 60_000 };
+function afterFailure(now: number, paused: number, failures: number, askedMs: number) {
+  const together = paused > now;
+  const count = together ? failures : failures + 1;
+  const wait = together ? 0 : Math.min(BACKOFF.first * 2 ** (count - 1), BACKOFF.most);
+  return { failures: count, paused: Math.max(paused, now + wait, now + askedMs) };
 }
 
 export function pgGameStore(pool: pg.Pool, clock?: () => Date): GameStore {
@@ -88,7 +98,7 @@ export function pgGameStore(pool: pg.Pool, clock?: () => Date): GameStore {
     async finish(job) {
       await pool.query("DELETE FROM game_jobs WHERE kind = $1 AND id = $2", [job.kind, job.id]);
     },
-    async permit(limit, windowMs) {
+    async permit(limit, windowMs, gapMs = 0) {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
@@ -100,9 +110,10 @@ export function pgGameStore(pool: pg.Pool, clock?: () => Date): GameStore {
           return { ok: false, waitMs: +state!.paused - +now };
         }
         const { rows } = await client.query<{ at: Date }>("SELECT at FROM game_reads WHERE at > $1 ORDER BY at DESC LIMIT $2", [later(now, -windowMs), limit]);
-        if (rows.length >= limit) {
+        const wait = Math.max(rows.length >= limit ? +rows.at(-1)!.at + windowMs - +now : 0, rows[0] ? +rows[0].at + gapMs - +now : 0);
+        if (wait > 0) {
           await client.query("COMMIT");
-          return { ok: false, waitMs: Math.max(1, +rows.at(-1)!.at + windowMs - +now) };
+          return { ok: false, waitMs: wait };
         }
         await client.query("INSERT INTO game_reads (at) VALUES ($1)", [now]);
         await client.query("COMMIT");
@@ -114,15 +125,26 @@ export function pgGameStore(pool: pg.Pool, clock?: () => Date): GameStore {
         client.release();
       }
     },
-    async pause(waitMs) {
-      await pool.query("UPDATE game_state SET paused_until = GREATEST(paused_until, $1)", [later(await time(pool), waitMs)]);
+    async trouble(askedMs = 0) {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const { rows: [state] } = await client.query<{ paused: Date | null; failures: number }>("SELECT paused_until AS paused, failures FROM game_state FOR UPDATE");
+        const now = await time(client);
+        const next = afterFailure(+now, state!.paused ? +state!.paused : 0, state!.failures, askedMs);
+        await client.query("UPDATE game_state SET paused_until = $1, failures = $2", [new Date(next.paused), next.failures]);
+        await client.query("COMMIT");
+        return next.paused - +now;
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
     },
     async pausedFor() {
       const { rows: [state] } = await pool.query<{ paused: Date | null }>("SELECT paused_until AS paused FROM game_state");
       return state?.paused ? Math.max(0, +state.paused - +(await time(pool))) : 0;
-    },
-    async failed() {
-      return (await pool.query<{ failures: number }>("UPDATE game_state SET failures = failures + 1 RETURNING failures")).rows[0]!.failures;
     },
     async worked() {
       await pool.query("UPDATE game_state SET failures = 0 WHERE failures > 0");
@@ -183,22 +205,22 @@ export function memoryGameStore(clock: () => Date, ties: (since: Date) => { clan
     async finish({ kind, id }) {
       jobs.delete(key(kind, id));
     },
-    async permit(limit, windowMs) {
+    async permit(limit, windowMs, gapMs = 0) {
       const now = +clock();
       if (paused > now) return { ok: false, waitMs: paused - now };
       reads = reads.filter((at) => at > now - windowMs);
-      if (reads.length >= limit) return { ok: false, waitMs: Math.max(1, reads[reads.length - limit]! + windowMs - now) };
+      const wait = Math.max(reads.length >= limit ? reads[reads.length - limit]! + windowMs - now : 0, reads.length ? reads.at(-1)! + gapMs - now : 0);
+      if (wait > 0) return { ok: false, waitMs: wait };
       reads.push(now);
       return { ok: true };
     },
-    async pause(waitMs) {
-      paused = Math.max(paused, +clock() + waitMs);
+    async trouble(askedMs = 0) {
+      const now = +clock();
+      ({ paused, failures } = afterFailure(now, paused, failures, askedMs));
+      return paused - now;
     },
     async pausedFor() {
       return Math.max(0, paused - +clock());
-    },
-    async failed() {
-      return ++failures;
     },
     async worked() {
       failures = 0;
