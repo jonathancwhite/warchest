@@ -34,7 +34,7 @@ export function BattleCard({ start }: { start: string }) {
   const { ours, theirs, odds } = data;
   const ready = ours && theirs && odds;
   return (
-    <Card className="mt-6 gap-5">
+    <Card className="mt-6 gap-5" data-guide={data.id ? "battle" : "battle-link"}>
       <CardHeader>
         <CardTitle className="flex items-center gap-2.5 text-lg"><Swords className="text-muted-foreground size-5" /> Clan battle{theirs && ` against ${theirs.name}`}</CardTitle>
         <CardDescription>The all-out brawl, {weekday(at)} at {clock(at)} your time. It's worth 1,000 war points on the day that gives 4 victory points.</CardDescription>

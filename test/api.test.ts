@@ -84,7 +84,7 @@ describe.each(backends)("%s", (backend, makeStore) => {
     expect(await status(null, "GET", clan)).toBe(401);
     expect(await status(null, "POST", "/clans", { name: "x", playerName: "x" })).toBe(401);
     expect(await call(null, "GET", `/invites/${invite.code}`)).toMatchObject({ status: 200, body: { clanName: "Iron Oath", members: 3, joined: false } });
-    expect((await call(null, "GET", "/me")).body).toEqual({ user: null, clans: [] });
+    expect((await call(null, "GET", "/me")).body).toEqual({ user: null, clans: [], guides: [] });
   });
 
   it("hides a clan from everyone outside it, on every address", async () => {
@@ -328,6 +328,19 @@ describe.each(backends)("%s", (backend, makeStore) => {
     expect(await server()).toBeNull();
     const { id } = (await call<{ id: string }>("olivia", "POST", "/clans", { name: "Second", server: 7, playerName: "Olivia" })).body;
     expect((await call("olivia", "GET", "/me")).body).toMatchObject({ clans: [{ server: null }, { id, server: 7 }] });
+  });
+
+  it("remembers which guides someone has seen, on their account", async () => {
+    await setUp();
+    const guides = async (who: string) => (await call<{ guides: string[] }>(who, "GET", "/me")).body.guides;
+    expect(await guides("liam")).toEqual([]);
+    for (let i = 0; i < 2; i++) expect(await status("liam", "PUT", "/me/guides/war-leader")).toBe(200);
+    expect(await status("liam", "PUT", "/me/guides/resources")).toBe(200);
+    expect((await guides("liam")).sort()).toEqual(["resources", "war-leader"]);
+    expect(await guides("maya")).toEqual([]);
+    expect(await status("liam", "PUT", "/me/guides/anything")).toBe(404);
+    expect((await app.request("/api/me/guides/resources", { method: "PUT" })).status).toBe(401);
+    expect((await (await app.request("/api/me")).json()).guides).toEqual([]);
   });
 
   describe("with the game connected", () => {

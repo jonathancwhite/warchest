@@ -88,7 +88,7 @@ function ResourceForm({ saved, updatedAt, reportedBy, other }: { saved: Resource
         title={other ? `${other.name}'s resources` : "My resources"}
         action={
           <div className="flex flex-wrap gap-2">
-            <Screenshots r={r} onFill={fillIn} />
+            <span data-guide="screenshots"><Screenshots r={r} onFill={fillIn} /></span>
             {updatedAt && !dirty && <Button type="button" variant="outline" disabled={send.isPending} onClick={save}><Check /> Nothing has changed</Button>}
           </div>
         }
@@ -103,8 +103,8 @@ function ResourceForm({ saved, updatedAt, reportedBy, other }: { saved: Resource
         }}
       >
         <div className="min-w-0 space-y-6">
-          <GameBuildCard memberId={other?.id ?? clan.memberId} own={!other} r={r} onFill={fillIn} />
-          <Skills {...parts} />
+          <div data-guide="player" className="empty:hidden"><GameBuildCard memberId={other?.id ?? clan.memberId} own={!other} r={r} onFill={fillIn} /></div>
+          <div data-guide="skills"><Skills {...parts} /></div>
           <Eggs {...parts} />
           <Section title="Hatched pets" note="Count single pets, not rows. Five make one inventory row. They score when merged, on Days 3 and 5." total={totalOf(r.pets)}>
             <ByRarity label="hatched pets" value={r.pets} onChange={(v) => set("pets", v)} />
@@ -144,7 +144,7 @@ function ResourceForm({ saved, updatedAt, reportedBy, other }: { saved: Resource
         </div>
 
         <aside className="lg:sticky lg:top-9">
-          <Card className="gap-4">
+          <Card className="gap-4" data-guide="worth">
             <CardHeader>
               <CardTitle>What it's worth</CardTitle>
               <CardDescription>War points if {other ? "they" : "you"} spent it all on that day.</CardDescription>
@@ -154,12 +154,12 @@ function ResourceForm({ saved, updatedAt, reportedBy, other }: { saved: Resource
           <p className="text-muted-foreground mt-4 hidden px-1 text-sm lg:block">
             {dirty ? "You have changes to save." : updatedAt ? `Saved ${ago(updatedAt, +now)}${reportedBy ? ` by ${reportedBy}` : ""}.` : "Nothing saved yet."}
           </p>
-          <Button type="submit" size="lg" className="mt-3 hidden w-full lg:flex" disabled={!dirty || send.isPending}>Save</Button>
+          <Button type="submit" size="lg" data-guide="save" className="mt-3 hidden w-full lg:flex" disabled={!dirty || send.isPending}>Save</Button>
         </aside>
 
         <div className={cn("bg-popover fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 flex items-center justify-between gap-4 rounded-xl border p-2.5 pl-4 shadow-lg transition-[transform,visibility] lg:hidden", !dirty && "invisible translate-y-[200%]")}>
           <span className="text-sm">You have changes to save</span>
-          <Button type="submit" disabled={send.isPending} tabIndex={dirty ? 0 : -1}>Save</Button>
+          <Button type="submit" data-guide="save" disabled={send.isPending} tabIndex={dirty ? 0 : -1}>Save</Button>
         </div>
       </form>
     </>

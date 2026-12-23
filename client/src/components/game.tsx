@@ -61,7 +61,7 @@ export function GameClanCard() {
   const gone = data.gone.flatMap((id) => clan.members.find((m) => m.id === id)?.name ?? []);
   const reading = data.updating || data.buildsLeft > 0;
   return (
-    <Card className="mb-6 gap-4">
+    <Card className="mb-6 gap-4" data-guide="game">
       <CardHeader>
         <CardTitle className="flex items-center gap-2.5"><Gamepad2 className="text-muted-foreground size-4" /> {data.clan ? `${data.clan.name} in the game` : "Your clan in the game"}</CardTitle>
         <CardDescription className="min-h-5">

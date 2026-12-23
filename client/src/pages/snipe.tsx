@@ -63,7 +63,7 @@ export function SnipePage() {
         See if your clan can take a day at the last minute, and who has to spend. Resources promised to one day are left out of the others.
       </PageHeader>
 
-      <div className="-mx-4 mb-6 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" role="radiogroup" aria-label="War day">
+      <div className="-mx-4 mb-6 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" role="radiogroup" aria-label="War day" data-guide="days">
         <div className="grid min-w-[36rem] grid-cols-5 gap-2.5">
           {perDay.map(({ day: d, over, total, planned }) => (
             <button
@@ -173,9 +173,11 @@ function Planner({ day, war, plans, resources, now }: { day: ResourceDay; war: W
     <div className="space-y-6">
       <Card>
         <CardContent className="space-y-7">
-          <Verdict result={result} people={result.selected.length} />
-          <ScoreLine ours={ours} theirs={theirs} reserve={reserve} result={result} />
-          <div className="grid grid-cols-2 gap-x-4 gap-y-5 border-t pt-6 lg:grid-cols-5">
+          <div className="space-y-7" data-guide="verdict">
+            <Verdict result={result} people={result.selected.length} />
+            <ScoreLine ours={ours} theirs={theirs} reserve={reserve} result={result} />
+          </div>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-5 border-t pt-6 lg:grid-cols-5" data-guide="points">
             <Field label="Our points now">{(id) => <NumberInput id={id} max={1e12} value={ours} onChange={setOurs} />}</Field>
             <Field label="Their points now">{(id) => <NumberInput id={id} max={1e12} value={theirs} onChange={setTheirs} />}</Field>
             <Field label="They might add" hint="Your guess at what they're saving">{(id) => <NumberInput id={id} max={1e12} value={reserve} onChange={setReserve} />}</Field>
@@ -184,7 +186,7 @@ function Planner({ day, war, plans, resources, now }: { day: ResourceDay; war: W
               {(id) => <NativeSelect id={id} value={lead} onChange={(e) => setLead(Number(e.target.value))}>{LEAD_TIMES.map((m) => <option key={m} value={m}>{leadLabel(m)}</option>)}</NativeSelect>}
             </Field>
           </div>
-          <div>
+          <div data-guide="hold">
             <h3 className="mb-1 text-sm font-medium">Resources to spend</h3>
             <p className="text-muted-foreground mb-3 text-sm">Turn one off to hold it back.</p>
             <ToggleGroup type="multiple" value={shown.filter((g) => !held.includes(g))} onValueChange={(on: string[]) => setHeld([...held.filter((g) => !shown.includes(g)), ...shown.filter((g) => !on.includes(g))])}>
@@ -207,7 +209,7 @@ function Planner({ day, war, plans, resources, now }: { day: ResourceDay; war: W
         </div>
       )}
 
-      <Card className="gap-4">
+      <Card className="gap-4" data-guide="spenders">
         <CardHeader className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1.5">
             <CardTitle>Who spends</CardTitle>
@@ -237,7 +239,7 @@ function Planner({ day, war, plans, resources, now }: { day: ResourceDay; war: W
           <Field label="Note to everyone picked" hint="Optional. For example where to meet, or what to do if the score changes.">
             {(id) => <Textarea id={id} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />}
           </Field>
-          <div className="flex flex-wrap gap-2.5">
+          <div className="flex flex-wrap gap-2.5" data-guide="call">
             <Button onClick={() => void save()} disabled={result.selected.length === 0 || call.isPending}><Crosshair /> {saved ? "Update the snipe" : "Call this snipe"}</Button>
             <Button variant="outline" onClick={copyOrders} disabled={result.selected.length === 0}><Copy /> Copy for Discord</Button>
             {saved && <Button variant="ghost" onClick={() => cancel.mutate({ path: `/clans/${clan.id}/wars/${war.start}/plans/${day}`, method: "DELETE" })}><Trash2 /> Call it off</Button>}

@@ -7,6 +7,7 @@
 import { mkdirSync } from "node:fs";
 import chromium from "@sparticuz/chromium";
 import { chromium as browserType, type Page } from "playwright-core";
+import { GUIDE_KEYS } from "../../shared/api.js";
 import { addSampleClan, SAMPLE_PEOPLE } from "../../shared/sample.js";
 
 const APP = process.env.APP ?? "http://localhost:8991";
@@ -48,6 +49,42 @@ async function signUp(page: Page, name: string) {
   await page.getByRole("button", { name: "Create account" }).click();
 }
 
+const guide = (page: Page) => page.locator("[data-slot=guide]");
+/** Skips the guides, so the rest can be tried. They have their own part further down. */
+async function skipGuides(page: Page) {
+  for (const key of GUIDE_KEYS) await page.request.put(`${APP}/api/me/guides/${key}`, { headers: { origin: APP } });
+}
+/** Goes through the guide on screen. Checks each step fits, and that its card leaves what it points at in the open. */
+async function playGuide(page: Page, name: string, pictures: number[] = []) {
+  await guide(page).waitFor({ timeout: 10_000 });
+  const titles: string[] = [];
+  const bad: string[] = [];
+  for (;;) {
+    await page.waitForTimeout(420);
+    const title = await guide(page).getByRole("heading").innerText();
+    titles.push(title);
+    const at = await page.evaluate(() => {
+      const card = document.querySelector("[data-slot=guide]")!.getBoundingClientRect();
+      const light = document.querySelector("[data-guide-light]")!.getBoundingClientRect();
+      const across = Math.min(card.right, light.right) - Math.max(card.left, light.left);
+      const down = Math.min(card.bottom, light.bottom) - Math.max(card.top, light.top);
+      return { inside: card.left >= 0 && card.top >= 0 && card.right <= innerWidth && card.bottom <= innerHeight, lit: light.width > 10 && light.height > 10 && light.top >= 0 && light.top < innerHeight, covers: light.width > 10 && across > 2 && down > 2 };
+    });
+    if (!at.inside) bad.push(`"${title}" runs off the screen`);
+    if (at.covers) bad.push(`"${title}" covers what it points at`);
+    if (pictures.includes(titles.length)) await page.screenshot({ path: `${OUT}/guide-${name}-${titles.length}.png` });
+    const done = guide(page).getByRole("button", { name: "Done" });
+    if (await done.count()) {
+      await done.click();
+      break;
+    }
+    await guide(page).getByRole("button", { name: "Next" }).click();
+  }
+  await guide(page).waitFor({ state: "detached" });
+  check(bad.length === 0, `the ${name} guide fits, in ${titles.length} steps${bad.length ? `: ${bad.join(", ")}` : ""}`);
+  return titles;
+}
+
 /* The first run, by hand */
 const owner = await open(DESKTOP);
 await owner.goto(APP);
@@ -60,8 +97,18 @@ await shot(owner, "start-clan-desktop");
 await owner.getByRole("button", { name: "Start clan" }).click();
 await owner.getByLabel("Which game server is First Light on?").waitFor();
 await shot(owner, "ask-server-desktop");
+const firstSteps = await playGuide(owner, "war-new-clan-desktop", [1, 2, 3]);
+check(firstSteps.includes("Plan a snipe") && firstSteps.at(-1) === "See this again any time", "a clan's first leader gets the war steps, and learns how to see them again");
 await owner.getByRole("heading", { name: "This week's war" }).waitFor();
 check(true, "a new account can start a clan");
+await owner.reload();
+await settle(owner);
+await owner.waitForTimeout(1_000);
+check((await guide(owner).count()) === 0, "and they don't come back by themselves");
+await owner.getByRole("button", { name: "Show this page's guide" }).click();
+check((await playGuide(owner, "war-replay-desktop")).length === firstSteps.length - 1, "until they press Guide");
+await skipGuides(owner);
+await owner.reload();
 await owner.getByRole("link", { name: "Members" }).first().click();
 await owner.getByRole("button", { name: "Invite members" }).click();
 await owner.getByRole("button", { name: /invite link/ }).click();
@@ -74,6 +121,7 @@ await shot(member, "invite-phone");
 await member.getByRole("link", { name: "Create an account to join" }).click();
 await signUp(member, "Tamsin");
 await member.getByRole("button", { name: "Join clan" }).click();
+await playGuide(member, "resources-phone", [1, 3, 4]);
 await member.getByRole("heading", { name: "My resources" }).waitFor();
 check(true, "the invite brings a new person straight into the clan");
 await member.getByLabel("Eggshells available").fill("3,200");
@@ -125,6 +173,14 @@ await member.getByRole("button", { name: "Nothing has changed" }).click();
 await member.getByText("Saved. Your leaders can see it now.").first().waitFor();
 check(true, "one tap says nothing has changed");
 const clanUrl = member.url().replace("/resources", "");
+await member.goto(clanUrl);
+await guide(member).getByText("This is your clan's war").waitFor();
+await guide(member).getByRole("button", { name: "Skip" }).click();
+await member.getByText("Press Guide at the top of any page").waitFor();
+await member.reload();
+await settle(member);
+await member.waitForTimeout(1_000);
+check((await guide(member).count()) === 0, "a skipped guide stays away");
 await member.goto(`${clanUrl}/snipe`);
 await settle(member);
 check(!member.url().endsWith("/snipe"), "a plain member can't open Snipe planning");
@@ -135,6 +191,10 @@ await settle(owner);
 await owner.getByRole("button", { name: "Manage Tamsin" }).last().click();
 await owner.getByRole("menuitem", { name: "Make a leader" }).click();
 await owner.getByText("Tamsin is a leader now").waitFor();
+await member.goto(clanUrl);
+const promoted = await playGuide(member, "war-new-leader-phone", [1, 2, 4]);
+check(promoted[0] === "This is your war at a glance" && promoted.at(-1) === "Plan a snipe", "someone made a leader later gets the leaders' war steps then");
+await skipGuides(member);
 await member.reload();
 await settle(member);
 check((await member.getByRole("link", { name: "Snipe" }).count()) > 0, "after the owner appoints them, Snipe planning opens");
@@ -181,6 +241,34 @@ async function as(user: string, options: object) {
   await page.context().addCookies([{ name, value: value.join("="), url: APP }]);
   return page;
 }
+/* Every page's guide, in a clan with people and numbers in it */
+for (const [size, options] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
+  for (const user of ["owner", "member"]) {
+    const page = await as(user, options);
+    const pages = user === "owner" ? ["", "/resources", "/snipe", "/members", "/clan"] : ["", "/resources", "/members", "/clan"];
+    for (const path of pages) {
+      await page.goto(`${APP}/c/${clanId}${path}`);
+      const name = `${path.slice(1) || "war"}-${user}-${size}`;
+      if (size === "phone") {
+        // Seen on the computer by now, so it only plays when asked.
+        await settle(page);
+        await page.getByRole("button", { name: "Show this page's guide" }).click();
+      }
+      await playGuide(page, name, [1, 2, 3, 4, 5, 6, 7]);
+    }
+    await skipGuides(page);
+  }
+}
+const newLeader = await as("leader", PHONE);
+await newLeader.goto(`${APP}/c/${clanId}`);
+await guide(newLeader).waitFor();
+await newLeader.keyboard.press("ArrowRight");
+await guide(newLeader).getByText("2 of").waitFor();
+await newLeader.keyboard.press("Escape");
+await guide(newLeader).waitFor({ state: "detached" });
+check(true, "the guide works from the keyboard");
+await skipGuides(newLeader);
+
 for (const [size, options] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
   const leader = await as("leader", options);
   for (const [path, name] of [["", "war"], ["/resources", "resources"], ["/snipe", "snipe"], ["/members", "members"], ["/clan", "clan"]]) {

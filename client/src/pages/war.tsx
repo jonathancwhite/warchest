@@ -53,7 +53,7 @@ export function WarPage() {
               {table.toWin === 0 ? "You have the war." : table.toWin > table.left ? "Out of reach this week." : `${table.toWin} more to win, ${table.left} still open.`}
             </p>
           </div>
-          <WarTrack war={war} now={now} />
+          <div data-guide="track"><WarTrack war={war} now={now} /></div>
         </CardContent>
       </Card>
 
@@ -84,7 +84,7 @@ function TodayCard({ war, day, now }: { war: War; day: WarDay; now: Date }) {
   const score = war.days[day] ?? NO_SCORE;
   const gap = score.ours - score.theirs;
   return (
-    <Card>
+    <Card data-guide={day === 6 ? "fight-day" : "today"}>
       <CardHeader>
         <CardTitle className="text-lg">Day {day}</CardTitle>
         <CardDescription>Ends {weekday(endsAt)} at {clock(endsAt)} your time</CardDescription>
@@ -131,7 +131,7 @@ function TodayCard({ war, day, now }: { war: War; day: WarDay; now: Date }) {
 function RewardsDay({ now, start }: { now: Date; start: string }) {
   const next = new Date(+dayWindow(start, 6).endsAt + 86_400_000);
   return (
-    <Card>
+    <Card data-guide="rewards">
       <CardHeader>
         <CardTitle className="text-lg">Rewards day</CardTitle>
         <CardDescription>Claim your war rewards in the game before the next war starts.</CardDescription>
@@ -188,7 +188,7 @@ function CallCard({ plan, memberId, now }: { plan: Plan; memberId: string; now: 
   const call = plan.callUps.find((c) => c.memberId === memberId)!;
   const at = new Date(plan.spendAt);
   return (
-    <Card className="border-primary/50 bg-primary/8 mt-6">
+    <Card data-guide="orders" className="border-primary/50 bg-primary/8 mt-6">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-lg"><Crosshair className="text-primary size-5" /> You're in the Day {plan.day} snipe</CardTitle>
         <CardDescription className="text-foreground/80">Hold everything below until {weekday(at)} at {clock(at)}, in {countdown(at, now)}.</CardDescription>
@@ -226,7 +226,7 @@ function ScoreDialog({ war, today, clanId }: { war: War; today: WarDay; clanId: 
         setOpen(next);
       }}
     >
-      <DialogTrigger asChild><Button variant="outline"><PencilLine /> Update scores</Button></DialogTrigger>
+      <DialogTrigger asChild><Button variant="outline" data-guide="scores"><PencilLine /> Update scores</Button></DialogTrigger>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>War scores</DialogTitle>

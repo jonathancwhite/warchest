@@ -48,7 +48,7 @@ function Tech() {
     </div>
   );
   return (
-    <Card>
+    <Card data-guide="tech">
       <CardHeader>
         <CardTitle>Clan tech</CardTitle>
         <CardDescription>
@@ -88,7 +88,7 @@ function PlayerName() {
   const [name, setName] = useState(current);
   const send = useSend({ done: "Name saved" });
   return (
-    <Card>
+    <Card data-guide="name">
       <CardHeader><CardTitle>Your name in this clan</CardTitle><CardDescription>Use your name in the game, so your leaders know who you are.</CardDescription></CardHeader>
       <CardContent>
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); send.mutate({ path: `/clans/${clan.id}/me`, method: "PATCH", json: { playerName: name } }); }}>
@@ -109,7 +109,7 @@ function Details() {
   const [tag, setTag] = useState(clan.tag);
   const send = useSend({ done: "Clan saved" });
   return (
-    <Card>
+    <Card data-guide="details">
       <CardHeader><CardTitle>Clan details</CardTitle></CardHeader>
       <CardContent>
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); send.mutate({ path: `/clans/${clan.id}`, method: "PATCH", json: owner ? { name, tag, server } : { server } }); }}>
@@ -134,7 +134,7 @@ function HandOver() {
   const [asking, setAsking] = useState(false);
   const chosen = people.find((m) => m.id === id);
   return (
-    <Card>
+    <Card data-guide="transfer">
       <CardHeader>
         <CardTitle>Transfer ownership</CardTitle>
         <CardDescription>{people.length > 0 ? "Hand the clan to another member. You'll stay on as a leader." : "You can hand the clan to another member once someone has joined with an account."}</CardDescription>

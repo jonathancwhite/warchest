@@ -57,7 +57,7 @@ export function MembersPage() {
       {clan.leads ? (
         error && !data ? <Problem message={error.message} retry={() => void refetch()} /> : data ? <Stockpiles resources={data} /> : <Loading />
       ) : (
-        <Card className="py-0">
+        <Card className="py-0" data-guide="list">
           <ul className="divide-y">
             {clan.members.map((m) => (
               <li key={m.id} className="flex items-center gap-4 px-5 py-3.5">
@@ -98,7 +98,7 @@ function Stockpiles({ resources }: { resources: MemberResources[] }) {
   return (
     <>
       {/* Phones get one card a person. The table needs the room of a computer. */}
-      <div className="space-y-3 md:hidden">
+      <div className="space-y-3 md:hidden" data-guide="list">
         <Card className="gap-4 py-5">
           <CardHeader><CardTitle>The whole clan</CardTitle></CardHeader>
           <CardContent><Amounts values={COLUMNS.map((c, i) => ({ ...c, value: total(i) }))} /></CardContent>
@@ -121,7 +121,7 @@ function Stockpiles({ resources }: { resources: MemberResources[] }) {
         ))}
       </div>
 
-      <Card className="hidden gap-0 overflow-hidden py-0 md:flex">
+      <Card className="hidden gap-0 overflow-hidden py-0 md:flex" data-guide="list">
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -275,7 +275,7 @@ function AddPlayers() {
   const send = useSend({ done: "Added. You can fill in their numbers now.", onDone: () => { setOpen(false); setText(""); } });
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild><Button variant="outline"><UsersRound /> Add players</Button></DialogTrigger>
+      <DialogTrigger asChild><Button variant="outline" data-guide="add"><UsersRound /> Add players</Button></DialogTrigger>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add players who aren't on the site</DialogTitle>
@@ -305,7 +305,7 @@ function MemberMenu({ member }: { member: Member }) {
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`Manage ${member.name}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
+        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" data-guide="manage" aria-label={`Manage ${member.name}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => navigate(`/c/${clan.id}/members/${member.id}`)}><PencilLine /> Fill in for them</DropdownMenuItem>
           {owner && member.onSite && (member.role === "member" ? (
@@ -361,7 +361,7 @@ export const inviteLink = (code: string) => `${runtime.demo ? "https://warchest.
 function InviteDialog() {
   return (
     <Dialog>
-      <DialogTrigger asChild><Button><UserPlus /> Invite members</Button></DialogTrigger>
+      <DialogTrigger asChild><Button data-guide="invite"><UserPlus /> Invite members</Button></DialogTrigger>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Invite members</DialogTitle>

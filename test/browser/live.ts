@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import chromium from "@sparticuz/chromium";
 import { chromium as browserType } from "playwright-core";
-import { PICTURES, type BattleView, type ClanDetail, type GameClanView, type Invite, type MemberResources, type Plan } from "../../shared/api.js";
+import { GUIDE_KEYS, PICTURES, type BattleView, type ClanDetail, type GameClanView, type Invite, type Me, type MemberResources, type Plan } from "../../shared/api.js";
 import { dayWindow, warDayNumber, warStart } from "../../shared/war/calendar.js";
 
 const APP = process.env.APP!.replace(/\/$/, "");
@@ -97,6 +97,23 @@ try {
   const page = await context.newPage();
   page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
   page.on("console", (m) => m.type() === "error" && problems.push(`console: ${m.text()}`));
+  await page.goto(`${APP}/c${clan.replace("/clans", "")}`);
+  const guide = page.locator("[data-slot=guide]");
+  await guide.waitFor({ timeout: 20_000 });
+  check(await guide.getByText("This is your war at a glance").isVisible(), "a leader's first visit to War starts the war steps");
+  let steps = 1;
+  while (await guide.getByRole("button", { name: "Next" }).count()) {
+    await guide.getByRole("button", { name: "Next" }).click();
+    steps++;
+  }
+  const saved = page.waitForResponse((r) => r.url().endsWith("/me/guides/war-leader"));
+  await guide.getByRole("button", { name: "Done" }).click();
+  check((await saved).ok() && (await call<Me>("leader", "GET", "/me")).body.guides.includes("war-leader"), `all ${steps} steps play, and the account remembers`);
+  await page.reload();
+  await page.getByRole("button", { name: "Show this page's guide" }).click();
+  await guide.getByRole("button", { name: "Skip" }).click();
+  check(true, "and they play again when asked");
+  for (const key of GUIDE_KEYS) await call("leader", "PUT", `/me/guides/${key}`);
   for (const [path, heading] of [["", /war/i], ["/snipe", /snipe planning/i], ["/members", /members/i], ["/resources", /my resources/i], ["/clan", /live check/i]] as const) {
     await page.goto(`${APP}/c${clan.replace("/clans", "")}${path}`);
     await page.getByRole("heading", { level: 1, name: heading }).waitFor({ timeout: 15_000 });
