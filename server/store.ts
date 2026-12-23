@@ -11,7 +11,8 @@ export interface ClanRow {
 export interface MemberRow {
   id: string;
   clanId: string;
-  userId: string;
+  /** Null for a player without an account here yet. */
+  userId: string | null;
   name: string;
   role: Role;
   joinedAt: Date;
@@ -28,6 +29,8 @@ export interface ResourceRow {
   memberId: string;
   data: unknown;
   updatedAt: Date;
+  /** The member who filled it in. */
+  updatedBy: string | null;
 }
 export interface WarRow {
   start: string;
@@ -47,7 +50,12 @@ export interface Store {
 
   members(clanId: string): Promise<MemberRow[]>;
   memberByUser(clanId: string, userId: string): Promise<MemberRow | null>;
-  /** Uses the invite and adds the member in one step. Fails when the clan is full or the invite is gone. */
+  /** Adds players who have no account yet. Names already in the clan are skipped. Adds nobody when they don't all fit. */
+  addPlayers(clanId: string, names: string[], max: number): Promise<"ok" | "full">;
+  /**
+   * Uses the invite and adds the member in one step. Someone joining under the name of a player
+   * a leader added takes over that row. Fails when the clan is full or the invite is gone.
+   */
   join(invite: InviteRow, userId: string, playerName: string, max: number): Promise<"ok" | "full" | "gone">;
   updateMember(id: string, patch: { name?: string; role?: Role }): Promise<void>;
   removeMember(id: string): Promise<void>;
@@ -56,7 +64,7 @@ export interface Store {
 
   resources(clanId: string): Promise<ResourceRow[]>;
   resourcesFor(memberId: string): Promise<ResourceRow | null>;
-  saveResources(memberId: string, data: unknown): Promise<Date>;
+  saveResources(memberId: string, data: unknown, by: string): Promise<Date>;
 
   invites(clanId: string): Promise<InviteRow[]>;
   inviteByCode(code: string): Promise<InviteRow | null>;

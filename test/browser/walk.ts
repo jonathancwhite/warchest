@@ -74,13 +74,27 @@ await signUp(member, "Tamsin");
 await member.getByRole("button", { name: "Join clan" }).click();
 await member.getByRole("heading", { name: "My resources" }).waitFor();
 check(true, "the invite brings a new person straight into the clan");
-await member.getByLabel("Winders").fill("12.5k");
-await member.getByLabel("Eggshells").fill("3,200");
+await member.getByLabel("Clock Winders available").fill("12.5k");
+await member.getByLabel("Eggshells available").fill("3,200");
+await member.getByLabel("Count in rows of 5").check();
+await member.getByLabel("Mythic unhatched egg rows").fill("6.2");
+await member.getByLabel("Rare skills").fill("21");
+await member.getByLabel("Rare skill upgrade cost (copies)").selectOption("4");
+await member.getByLabel("Epic hatched pets").fill("0");
+await member.getByLabel("Green vials for clan tech").fill("140");
+await member.getByLabel("Notes").fill("Back on Friday");
 await member.getByRole("button", { name: "Save" }).last().click();
 await member.getByText("Saved. Your leaders can see it now.").waitFor();
 await member.reload();
 await settle(member);
-check((await member.getByLabel("Winders").inputValue()) === "12,500", "numbers typed as 12.5k are saved as 12,500");
+check((await member.getByLabel("Clock Winders available").inputValue()) === "12,500", "numbers typed as 12.5k are saved as 12,500");
+check((await member.getByLabel("Mythic unhatched egg rows").inputValue()) === "6.2", "egg rows come back as they were typed");
+await member.getByLabel("Count in rows of 5").uncheck();
+check((await member.getByLabel("Mythic unhatched eggs").inputValue()) === "31", "and are kept as single eggs");
+check((await member.getByLabel("Epic hatched pets").inputValue()) === "0" && (await member.getByLabel("Rare hatched pets").inputValue()) === "", "0 and blank stay apart");
+await member.getByRole("button", { name: "Nothing has changed" }).click();
+await member.getByText("Saved. Your leaders can see it now.").first().waitFor();
+check(true, "one tap says nothing has changed");
 const clanUrl = member.url().replace("/resources", "");
 await member.goto(`${clanUrl}/snipe`);
 await settle(member);
@@ -96,9 +110,25 @@ await member.reload();
 await settle(member);
 check((await member.getByRole("link", { name: "Snipe" }).count()) > 0, "after the owner appoints them, Snipe planning opens");
 
+/* Reporting for someone who isn't on the site */
+await owner.getByRole("button", { name: "Add players" }).click();
+await owner.getByLabel("Names in the game, one on each line").fill("Rook\nFinch\nRook");
+await shot(owner, "add-players-desktop");
+await owner.getByRole("button", { name: "Add 2 players" }).click();
+await owner.getByRole("button", { name: "Manage Rook" }).last().click();
+await owner.getByRole("menuitem", { name: "Fill in for them" }).click();
+await owner.getByRole("heading", { name: "Rook's resources" }).waitFor();
+await owner.getByLabel("Skill tickets available").fill("4,400");
+await owner.getByRole("button", { name: "Save" }).first().click();
+await owner.getByRole("heading", { name: "Members", level: 1 }).waitFor();
+await owner.getByRole("button", { name: "Rook", exact: false }).filter({ visible: true }).first().click();
+await owner.getByText("by Brannock").waitFor();
+check(true, "a leader can report for a player who isn't on the site, and it says who did");
+
 /* A full clan, for the pictures */
 const cookies = new Map<string, string>();
 for (const { user, name } of SAMPLE_PEOPLE) {
+  if (!user) continue;
   const response = await fetch(`${APP}/api/auth/sign-up/email`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: APP },
@@ -129,6 +159,9 @@ for (const [size, options] of [["desktop", DESKTOP], ["phone", PHONE]] as const)
     await shot(leader, `${name}-${size}`);
     await leader.screenshot({ path: `${OUT}/${name}-${size}-full.png`, fullPage: true });
   }
+  await leader.goto(`${APP}/c/${clanId}/members`);
+  await leader.getByRole("button", { name: "Tamsin" }).filter({ visible: true }).first().click();
+  await shot(leader, `member-detail-${size}`);
   const plain = await as("member", options);
   await plain.goto(`${APP}/c/${clanId}`);
   await shot(plain, `member-war-${size}`, true);

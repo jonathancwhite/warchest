@@ -1,4 +1,5 @@
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import type pg from "pg";
 import { sendMail } from "./mail.js";
 
@@ -27,6 +28,16 @@ export function createAuth(pool: pg.Pool) {
           subject: "Reset your Warchest password",
           text: `Someone asked to reset the password for this account.\n\nSet a new one here (works for one hour):\n${url}\n\nIf it wasn't you, you can ignore this email.`,
         });
+      },
+    },
+    user: {
+      deleteUser: {
+        enabled: true,
+        // Everything they saved goes with them. A clan can't be left without an owner.
+        beforeDelete: async (user) => {
+          const { rowCount } = await pool.query("SELECT 1 FROM members WHERE user_id = $1 AND role = 'owner' LIMIT 1", [user.id]);
+          if (rowCount) throw new APIError("BAD_REQUEST", { message: "You own a clan. Make someone else the owner, or delete the clan first." });
+        },
       },
     },
     socialProviders: discord,

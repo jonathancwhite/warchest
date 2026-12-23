@@ -40,7 +40,7 @@ Could not read: four more Turmoil pull requests (the fetch service was at its li
 | Merge a pet or an egg | 1,250 | 3, 5 |
 
 ## Costs
-- Mount: 50 winders, minus 1% per Mount Summon Cost level (max 30%). Extra Mount Chance +2% per level (max 50%).
+- Mount: 50 winders, minus 1% per Mount Summon Cost level (max 30%). Members enter the price the game shows them. Extra Mount Chance +2% per level (max 50%).
 - Skill: 40 tickets (sold in fives), minus 1% per Skill Summon Cost level (max 30%).
 - Egg: 100 eggshells. Extra Egg Chance +2% per level (max 50%).
 - Forge: 1 hammer an item. Free Forge Chance +1% per level (max 25%). What comes out depends on forge level.
@@ -77,12 +77,13 @@ Could not read: four more Turmoil pull requests (the fetch service was at its li
 | Victory points | 1 / 2 / 2 / 2 / 2 / 4 | 1vcian guide: 1 / 2 / 3 / 4 / 5 / 2 |
 | Clan size | 50 | clashiverse: 30 |
 
-## Unconfirmed, he could read these off his game
+## Unconfirmed, a player could read these off the game
 1. Whether an extra (free) mount also gives 600 summon points. The player sheet counts it, so we do.
 2. Gems to skip a hatch. Not found, so the planner never assumes it.
 3. Clan tech past level 10.
 4. Whether a pet hatched that day can be merged that day for the extra 1,250. 1vcian's tool counts both.
 5. Whether personal and clan egg timers add up (assumed) or multiply.
+6. Skill upgrades: we take the skills of a rarity divided by the copies one upgrade needs, at 125 points each. Copies split between different skills can bring the real number down.
 
 ## "Snipe" as players use it
-The player sheet has a "Can snipe" tick per member. Turmoil's tracker has "snipe days": members hold their resources unless a snipe is called and they join it. That matches his use.
+The player sheet has a "Can snipe" tick per member. Turmoil's tracker has "snipe days": members hold their resources unless a snipe is called and they join it. That is how this site uses it.

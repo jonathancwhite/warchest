@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
+  addPlayersSchema,
   createClanSchema,
   inviteSchema,
   isLeader,
@@ -169,6 +170,9 @@ export function createApp({ store, getUser, now = () => new Date() }: AppOptions
     if (target.id === c.var.member.id) throw new ApiError(400, "Pick someone else");
     return target;
   };
+  const needAccount = (target: MemberRow) => {
+    if (target.userId === null) throw new ApiError(409, `${target.name} hasn't joined with an account yet.`);
+  };
   const warParam = (c: Context<Env>) => {
     const start = c.req.param("start") ?? "";
     if (!isWarStart(start)) throw new ApiError(400, "A war starts on a Tuesday");
@@ -182,7 +186,7 @@ export function createApp({ store, getUser, now = () => new Date() }: AppOptions
       ...row!,
       role: member.role,
       memberId: member.id,
-      members: members.map((m) => ({ id: m.id, name: m.name, role: m.role, joinedAt: m.joinedAt.toISOString() })),
+      members: members.map((m) => ({ id: m.id, name: m.name, role: m.role, joinedAt: m.joinedAt.toISOString(), onSite: m.userId !== null })),
     };
     return c.json(detail);
   });
@@ -210,10 +214,18 @@ export function createApp({ store, getUser, now = () => new Date() }: AppOptions
     await store.removeMember(c.var.member.id);
     return c.json({ ok: true });
   });
+  clan.post("/members", async (c) => {
+    needLeader(c);
+    const { names } = await body(c, addPlayersSchema);
+    if ((await store.addPlayers(c.var.member.clanId, names, MAX_CLAN_MEMBERS)) === "full")
+      throw new ApiError(409, `That's more than ${MAX_CLAN_MEMBERS} members. Nobody was added.`);
+    return c.json({ ok: true }, 201);
+  });
   clan.patch("/members/:id", async (c) => {
     needOwner(c);
     const { role } = await body(c, roleSchema);
     const target = await otherMember(c, c.req.param("id"));
+    needAccount(target);
     await store.updateMember(target.id, { role });
     return c.json({ ok: true });
   });
@@ -227,20 +239,36 @@ export function createApp({ store, getUser, now = () => new Date() }: AppOptions
   clan.post("/members/:id/owner", async (c) => {
     needOwner(c);
     const target = await otherMember(c, c.req.param("id"));
+    needAccount(target);
     await store.transferOwner(c.var.member.clanId, c.var.member.id, target.id);
     return c.json({ ok: true });
   });
 
-  /* Resources: a member writes and reads their own, leaders read everyone's. */
-  clan.get("/resources/me", async (c) => {
-    const row = await store.resourcesFor(c.var.member.id);
-    const mine: MemberResources = { memberId: c.var.member.id, data: readResources(row), updatedAt: row?.updatedAt.toISOString() ?? null };
-    return c.json(mine);
+  /* Resources: a member writes and reads their own. Leaders read everyone's, and can fill in for someone. */
+  const toResources = (memberId: string, row: ResourceRow | null, members: MemberRow[]): MemberResources => ({
+    memberId,
+    data: readResources(row),
+    updatedAt: row?.updatedAt.toISOString() ?? null,
+    reportedBy: row?.updatedBy && row.updatedBy !== memberId ? (members.find((m) => m.id === row.updatedBy)?.name ?? null) : null,
   });
-  clan.put("/resources/me", async (c) => {
+  const readBody = async (c: Context<Env>) => {
     const data = await body(c, resourcesSchema);
     if (data.slots.length > data.slotCount) throw new ApiError(400, "More eggs in slots than slots");
-    const updatedAt = await store.saveResources(c.var.member.id, data);
+    return data;
+  };
+  clan.get("/resources/me", async (c) => {
+    const [row, members] = await Promise.all([store.resourcesFor(c.var.member.id), store.members(c.var.member.clanId)]);
+    return c.json(toResources(c.var.member.id, row, members));
+  });
+  clan.put("/resources/me", async (c) => {
+    const updatedAt = await store.saveResources(c.var.member.id, await readBody(c), c.var.member.id);
+    return c.json({ updatedAt: updatedAt.toISOString() });
+  });
+  clan.put("/resources/:id", async (c) => {
+    needLeader(c);
+    const target = (await store.members(c.var.member.clanId)).find((m) => m.id === c.req.param("id"));
+    if (!target) throw new ApiError(404, "Member not found");
+    const updatedAt = await store.saveResources(target.id, await readBody(c), c.var.member.id);
     return c.json({ updatedAt: updatedAt.toISOString() });
   });
   clan.get("/resources", async (c) => {
@@ -248,11 +276,7 @@ export function createApp({ store, getUser, now = () => new Date() }: AppOptions
     const { clanId } = c.var.member;
     const [members, rows] = await Promise.all([store.members(clanId), store.resources(clanId)]);
     const byMember = new Map(rows.map((row) => [row.memberId, row]));
-    const all: MemberResources[] = members.map((m) => {
-      const row = byMember.get(m.id) ?? null;
-      return { memberId: m.id, data: readResources(row), updatedAt: row?.updatedAt.toISOString() ?? null };
-    });
-    return c.json(all);
+    return c.json(members.map((m) => toResources(m.id, byMember.get(m.id) ?? null, members)));
   });
 
   /* Invites */

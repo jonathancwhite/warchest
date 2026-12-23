@@ -16,6 +16,8 @@ export interface Member {
   name: string;
   role: Role;
   joinedAt: string;
+  /** False for a player a leader added who has no account here yet. */
+  onSite: boolean;
 }
 
 export interface ClanDetail {
@@ -33,7 +35,11 @@ export interface Saved<T> {
   data: T;
   updatedAt: string | null;
 }
-export type MemberResources = Saved<Resources> & { memberId: string };
+export type MemberResources = Saved<Resources> & {
+  memberId: string;
+  /** Who filled it in, when that was somebody else. */
+  reportedBy: string | null;
+};
 
 export interface Invite {
   id: string;
@@ -100,6 +106,7 @@ export const updateClanSchema = z.object({
   tech: clanTechSchema.optional(),
 });
 export const joinSchema = z.object({ playerName: name(30) });
+export const addPlayersSchema = z.object({ names: z.array(name(30)).min(1, "Add at least one name").max(50) });
 export const renameSchema = z.object({ playerName: name(30) });
 export const roleSchema = z.object({ role: z.enum(["leader", "member"]) });
 export const inviteSchema = z.object({ days: z.number().int().min(1).max(30).default(7) });

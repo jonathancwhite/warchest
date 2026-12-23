@@ -73,11 +73,18 @@ export const POINTS = {
   } satisfies Record<Rarity, number>,
 } as const;
 
+/** Before a member's own discounts. */
 export const COSTS = {
   windersPerMount: 50,
-  ticketsPerSkill: 40,
+  /** Skills are summoned five at a time. */
+  ticketsPer5Skills: 200,
   shellsPerEgg: 100,
 } as const;
+
+/** Rarities skills come in, and the copies one upgrade can take. */
+export const SKILL_RARITIES = ["common", "rare", "epic", "legendary", "ultimate", "mythic"] as const;
+export type SkillRarity = (typeof SKILL_RARITIES)[number];
+export const SKILL_COPIES = [2, 3, 4, 5, 6, 7, 8] as const;
 
 /** Free keys a day: 2 in each of 4 dungeons. */
 export const DAILY_KEYS = 8;
@@ -152,11 +159,9 @@ export const CLAN_TECH = {
   percentPerExtraLevel: 1,
 } as const;
 
-/** The most a member's own tech tree can give, in percent. */
+/** The most a member's own tech tree can give, in percent. Summon discounts are entered as the price itself. */
 export const PERSONAL_TECH = {
-  mountCost: { label: "Mount summon cost", max: 30, sign: "-" },
   extraMount: { label: "Extra mount chance", max: 50, sign: "+" },
-  skillCost: { label: "Skill summon cost", max: 30, sign: "-" },
   extraEgg: { label: "Extra egg chance", max: 50, sign: "+" },
   freeForge: { label: "Free forge chance", max: 25, sign: "+" },
   forgeCost: { label: "Forge upgrade cost", max: 30, sign: "-" },
@@ -172,5 +177,6 @@ export const PERSONAL_TECH_KEYS = Object.keys(PERSONAL_TECH) as PersonalTechKey[
 export const UNCONFIRMED = {
   extraMountsScore: "Free mounts from Extra Mount Chance are counted as summons. A player's war sheet does the same.",
   hatchThenMerge: "A pet hatched that day is counted again if it is merged that day.",
+  skillUpgrades: "Skill upgrades are the skills of a rarity divided by its copies per upgrade. Copies split between different skills can bring that down.",
   clanTechPastMax: "Clan tech past level 10 is counted at +1% a level.",
 } as const;

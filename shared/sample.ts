@@ -2,18 +2,30 @@ import type { ClanDetail, Invite } from "./api.js";
 import { dayWindow, warDayNumber, warStart } from "./war/calendar.js";
 import { RESOURCE_DAYS, type WarDay } from "./war/data.js";
 
+/** Most of a pile is common. */
+const spread = (n: number) => {
+  const share = { mythic: 0.02, ultimate: 0.04, legendary: 0.08, epic: 0.16, rare: 0.28 };
+  const counts = Object.fromEntries(Object.entries(share).map(([rarity, part]) => [rarity, Math.floor(n * part)]));
+  return { ...counts, common: n - Object.values(counts).reduce((a, b) => a + b, 0) };
+};
+const skills = (scale: number) => ({
+  common: { count: Math.round(48 * scale), copies: 8 }, rare: { count: Math.round(37 * scale), copies: 7 }, epic: { count: Math.round(22 * scale), copies: 5 },
+  legendary: { count: Math.round(11 * scale), copies: 4 }, ultimate: { count: Math.round(5 * scale), copies: 3 }, mythic: { count: Math.round(2 * scale), copies: 2 },
+});
+
 /** An invented clan, for the demo and for trying the site out locally. Nobody here is real. */
-export const SAMPLE_PEOPLE: { user: string; name: string; hoursAgo: number; resources: Record<string, unknown> | null }[] = [
-  { user: "owner", name: "Brannock", hoursAgo: 1, resources: { winders: 14_200, mounts: 212, coins: 3_400_000, gems: 2_900, vials: 21_500, eggshells: 6_400, pets: 96, tickets: 18_800, hammers: 9_400, forgeLevel: 24, techTier: 4, slotCount: 4, slots: [{ rarity: "mythic", hoursLeft: 0 }, { rarity: "ultimate", hoursLeft: 6 }], eggs: { epic: 9, legendary: 4, ultimate: 2, mythic: 1 }, tech: { mountCost: 15, extraMount: 20, skillCost: 12, extraEgg: 18, freeForge: 10, forgeCost: 15, forgeTimer: 24, techCost: 22, techTimer: 40, eggTimer: 100 } } },
-  { user: "leader", name: "Sable", hoursAgo: 3, resources: { winders: 22_750, mounts: 480, coins: 1_150_000, gems: 640, vials: 8_300, eggshells: 11_900, pets: 187, tickets: 31_400, hammers: 15_200, forgeLevel: 27, techTier: 5, slotCount: 4, slots: [{ rarity: "mythic", hoursLeft: 11 }], eggs: { legendary: 11, ultimate: 5, mythic: 3 }, tech: { mountCost: 20, extraMount: 24, skillCost: 18, extraEgg: 20, freeForge: 12, eggTimer: 150 } } },
-  { user: "member", name: "Tamsin", hoursAgo: 2, resources: { winders: 9_350, mounts: 131, coins: 720_000, gems: 310, vials: 3_900, eggshells: 4_150, pets: 58, tickets: 12_600, hammers: 6_100, forgeLevel: 21, techTier: 3, slotCount: 3, slots: [{ rarity: "legendary", hoursLeft: 2 }], eggs: { rare: 6, epic: 7, legendary: 2 }, tech: { mountCost: 10, extraMount: 10, skillCost: 8 } } },
-  { user: "p4", name: "Orrin", hoursAgo: 5, resources: { winders: 18_100, mounts: 305, coins: 2_800_000, gems: 1_850, vials: 14_700, eggshells: 7_800, pets: 142, tickets: 22_000, hammers: 11_800, forgeLevel: 25, techTier: 4, tech: { mountCost: 15, extraMount: 14, techCost: 20, techTimer: 32 } } },
-  { user: "p5", name: "Wrenfield", hoursAgo: 31, resources: { winders: 26_400, mounts: 95, coins: 410_000, gems: 120, vials: 2_600, eggshells: 9_900, pets: 71, tickets: 9_700, hammers: 4_300, forgeLevel: 19, techTier: 3, tech: { mountCost: 10 } } },
-  { user: "p6", name: "Kestrel", hoursAgo: 7, resources: { winders: 6_900, mounts: 64, coins: 980_000, gems: 900, vials: 5_100, eggshells: 3_300, pets: 40, tickets: 7_400, hammers: 3_900, forgeLevel: 18, techTier: 3 } },
-  { user: "p7", name: "Dovrin", hoursAgo: 4, resources: { winders: 11_600, mounts: 178, coins: 1_600_000, gems: 2_200, vials: 11_800, eggshells: 5_200, pets: 88, tickets: 15_100, hammers: 7_700, forgeLevel: 23, techTier: 4, researchTier: 4, researchHoursLeft: 3 } },
-  { user: "p8", name: "Pell", hoursAgo: 12, resources: { winders: 3_200, mounts: 22, coins: 350_000, gems: 80, vials: 1_400, eggshells: 1_900, pets: 19, tickets: 4_100, hammers: 2_600, forgeLevel: 14, techTier: 2 } },
-  { user: "p9", name: "Ysolde", hoursAgo: 6, resources: { winders: 15_800, mounts: 260, coins: 900_000, gems: 450, vials: 6_900, eggshells: 8_700, pets: 119, tickets: 19_300, hammers: 10_500, forgeLevel: 24, techTier: 4 } },
-  { user: "p10", name: "Harrow", hoursAgo: 0, resources: null },
+export const SAMPLE_PEOPLE: { user: string | null; name: string; hoursAgo: number; resources: Record<string, unknown> | null }[] = [
+  { user: "owner", name: "Brannock", hoursAgo: 1, resources: { skills: skills(1.6), greenVials: 420, winders: 14_200, windersPerMount: 42.5, mounts: spread(212), coins: 3_400_000, gems: 2_900, vials: 21_500, eggshells: 6_400, pets: spread(96), tickets: 18_800, ticketsPer5: 176, hammers: 9_400, forgeLevel: 24, techTier: 4, slotCount: 4, slots: [{ rarity: "mythic", hoursLeft: 0 }, { rarity: "ultimate", hoursLeft: 6 }], eggs: { epic: 9, legendary: 4, ultimate: 2, mythic: 1 }, tech: { extraMount: 20, extraEgg: 18, freeForge: 10, forgeCost: 15, forgeTimer: 24, techCost: 22, techTimer: 40, eggTimer: 100 } } },
+  { user: "leader", name: "Sable", hoursAgo: 3, resources: { skills: skills(2.1), greenVials: 610, winders: 22_750, windersPerMount: 40, mounts: spread(480), coins: 1_150_000, gems: 640, vials: 8_300, eggshells: 11_900, pets: spread(187), tickets: 31_400, ticketsPer5: 164, hammers: 15_200, forgeLevel: 27, techTier: 5, slotCount: 4, slots: [{ rarity: "mythic", hoursLeft: 11 }], eggs: { legendary: 11, ultimate: 5, mythic: 3 }, tech: { extraMount: 24, extraEgg: 20, freeForge: 12, eggTimer: 150 } } },
+  { user: "member", name: "Tamsin", hoursAgo: 2, resources: { skills: skills(1.1), greenVials: 180, winders: 9_350, windersPerMount: 45, mounts: spread(131), coins: 720_000, gems: 310, vials: 3_900, eggshells: 4_150, pets: spread(58), tickets: 12_600, ticketsPer5: 184, hammers: 6_100, forgeLevel: 21, techTier: 3, slotCount: 3, slots: [{ rarity: "legendary", hoursLeft: 2 }], eggs: { rare: 6, epic: 7, legendary: 2 }, tech: { extraMount: 10 } } },
+  { user: "p4", name: "Orrin", hoursAgo: 5, resources: { skills: skills(1.4), greenVials: 355, winders: 18_100, windersPerMount: 42.5, mounts: spread(305), coins: 2_800_000, gems: 1_850, vials: 14_700, eggshells: 7_800, pets: spread(142), tickets: 22_000, hammers: 11_800, forgeLevel: 25, techTier: 4, tech: { extraMount: 14, techCost: 20, techTimer: 32 } } },
+  { user: "p5", name: "Wrenfield", hoursAgo: 31, resources: { skills: skills(0.8), notes: "Away Friday evening. Text me if you need me on.", winders: 26_400, windersPerMount: 45, mounts: spread(95), coins: 410_000, gems: 120, vials: 2_600, eggshells: 9_900, pets: spread(71), tickets: 9_700, hammers: 4_300, forgeLevel: 19, techTier: 3 } },
+  { user: "p6", name: "Kestrel", hoursAgo: 7, resources: { skills: skills(0.7), greenVials: 90, winders: 6_900, mounts: spread(64), coins: 980_000, gems: 900, vials: 5_100, eggshells: 3_300, pets: spread(40), tickets: 7_400, hammers: 3_900, forgeLevel: 18, techTier: 3 } },
+  { user: "p7", name: "Dovrin", hoursAgo: 4, resources: { skills: skills(1.2), greenVials: 240, winders: 11_600, mounts: spread(178), coins: 1_600_000, gems: 2_200, vials: 11_800, eggshells: 5_200, pets: spread(88), tickets: 15_100, hammers: 7_700, forgeLevel: 23, techTier: 4, researchTier: 4, researchHoursLeft: 3 } },
+  { user: "p8", name: "Pell", hoursAgo: 12, resources: { skills: skills(0.4), greenVials: 35, winders: 3_200, mounts: spread(22), coins: 350_000, gems: 80, vials: 1_400, eggshells: 1_900, pets: spread(19), tickets: 4_100, hammers: 2_600, forgeLevel: 14, techTier: 2 } },
+  { user: "p9", name: "Ysolde", hoursAgo: 6, resources: { skills: skills(1.3), greenVials: 310, winders: 15_800, mounts: spread(260), coins: 900_000, gems: 450, vials: 6_900, eggshells: 8_700, pets: spread(119), tickets: 19_300, hammers: 10_500, forgeLevel: 24, techTier: 4 } },
+  // In the clan, but not on the site: a leader added the name.
+  { user: null, name: "Harrow", hoursAgo: 0, resources: null },
 ];
 
 export type SampleCall = <T>(user: string, method: string, path: string, json?: unknown) => Promise<T>;
@@ -24,6 +36,10 @@ export async function addSampleClan(call: SampleCall, now: Date, setTime: (at: D
   const clan = `/clans/${id}`;
   const { code } = await call<Invite>("owner", "POST", `${clan}/invites`, {});
   for (const person of SAMPLE_PEOPLE) {
+    if (!person.user) {
+      await call("owner", "POST", `${clan}/members`, { names: [person.name] });
+      continue;
+    }
     if (person.user !== "owner") await call(person.user, "POST", `/invites/${code}/join`, { playerName: person.name });
     setTime(new Date(now.getTime() - person.hoursAgo * 3_600_000));
     if (person.resources) await call(person.user, "PUT", `${clan}/resources/me`, person.resources);

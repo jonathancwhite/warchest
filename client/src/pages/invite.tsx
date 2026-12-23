@@ -42,7 +42,7 @@ export function InvitePage() {
                   <Button asChild className="w-full"><Link to={`/c/${clan.clanId}`}>You're in already. Open the clan</Link></Button>
                 ) : me?.user ? (
                   <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); join.mutate({ path: `/invites/${encodeURIComponent(code)}/join`, json: { playerName: name } }); }}>
-                    <Field label="Your name in the game" hint="The clan's leaders will see the resources you save here.">{(id) => <Input id={id} required maxLength={30} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
+                    <Field label="Your name in the game" hint="Spell it like the game does. The clan's leaders will see the resources you save here.">{(id) => <Input id={id} required maxLength={30} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
                     <Button type="submit" className="w-full" disabled={join.isPending}>Join clan</Button>
                   </form>
                 ) : (

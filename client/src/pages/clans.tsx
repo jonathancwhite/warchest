@@ -4,10 +4,11 @@ import { Link, useNavigate } from "react-router";
 import { Field, Logo, RoleBadge } from "@/components/bits";
 import { ThemeButton } from "@/components/shell";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { useMe, useSend } from "@/lib/api";
-import { signOut } from "@/lib/session";
+import { runtime, useMe, useSend } from "@/lib/api";
+import { deleteAccount, signOut } from "@/lib/session";
 
 export function ClansPage() {
   const { data: me } = useMe();
@@ -70,6 +71,39 @@ export function ClansPage() {
           </CardContent>
         </Card>
       </div>
+      {!runtime.demo && <footer className="mt-12"><DeleteAccount /></footer>}
     </div>
+  );
+}
+
+function DeleteAccount() {
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await deleteAccount(password);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Something went wrong. Try again.");
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog>
+      <DialogTrigger asChild><Button variant="link" className="text-muted-foreground px-0">Delete my account</Button></DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Delete your account?</DialogTitle>
+          <DialogDescription>You leave every clan, and the numbers you saved are deleted. This can't be undone.</DialogDescription>
+        </DialogHeader>
+        <form className="space-y-5" onSubmit={submit}>
+          <Field label="Your password" error={error || undefined}>{(id) => <Input id={id} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
+          <Button type="submit" variant="destructive" className="w-full" disabled={busy}>Delete my account</Button>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

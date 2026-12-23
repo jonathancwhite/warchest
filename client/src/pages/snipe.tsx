@@ -224,6 +224,7 @@ function Planner({ day, war, plans, resources, now }: { day: ResourceDay; war: W
               <MemberRow
                 key={row.member.id}
                 row={row}
+                day={day}
                 now={now}
                 checked={chosen.has(row.member.id)}
                 onCheck={(on) => setPicked(on ? [...result.selected, row.member.id] : result.selected.filter((id) => id !== row.member.id))}
@@ -249,8 +250,9 @@ function Planner({ day, war, plans, resources, now }: { day: ResourceDay; war: W
   );
 }
 
-function MemberRow({ row, checked, onCheck, now }: { row: ReturnType<typeof scoreClan>[number]; checked: boolean; onCheck: (on: boolean) => void; now: Date }) {
+function MemberRow({ row, checked, onCheck, now, day }: { day: ResourceDay; row: ReturnType<typeof scoreClan>[number]; checked: boolean; onCheck: (on: boolean) => void; now: Date }) {
   const { member, score, updatedAt, promised } = row;
+  const blank = row.blank.filter((g) => GROUPS_ON[day].includes(g)).map((g) => RESOURCE_GROUPS[g].toLowerCase());
   const old = updatedAt !== null && +now - Date.parse(updatedAt) > STALE_HOURS * 3_600_000;
   return (
     <Collapsible asChild>
@@ -282,6 +284,7 @@ function MemberRow({ row, checked, onCheck, now }: { row: ReturnType<typeof scor
                 </li>
               );
             })}
+            {blank.length > 0 && <li className="text-muted-foreground text-pretty">Left blank, so counted as nothing: {blank.join(", ")}.</li>}
           </ul>
         </CollapsibleContent>
       </li>
@@ -291,6 +294,7 @@ function MemberRow({ row, checked, onCheck, now }: { row: ReturnType<typeof scor
 
 function Fine({ day }: { day: ResourceDay }) {
   const notes = [
+    (day === 1 || day === 3) && UNCONFIRMED.skillUpgrades,
     (day === 2 || day === 4) && UNCONFIRMED.extraMountsScore,
     (day === 3 || day === 5) && UNCONFIRMED.hatchThenMerge,
     (day === 2 || day === 5) && "Tech counts only what vials and gems can finish by then, at the average price of the member's tier.",

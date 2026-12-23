@@ -85,6 +85,7 @@ describe.each(backends)("%s", (_name, makeStore) => {
     const { clan, id } = await setUp();
     const addresses: [string, string, unknown?][] = [
       ["GET", ""], ["PATCH", "", { name: "Mine" }], ["DELETE", ""], ["GET", "/resources"], ["GET", "/resources/me"], ["PUT", "/resources/me", {}],
+      ["PUT", `/resources/${id("maya")}`, {}], ["POST", "/members", { names: ["x"] }],
       ["GET", "/invites"], ["POST", "/invites", {}], ["GET", `/wars/${WAR}`], ["PUT", `/wars/${WAR}`, {}], ["GET", `/wars/${WAR}/plans`],
       ["DELETE", `/wars/${WAR}/plans/2`], ["PATCH", `/members/${id("maya")}`, { role: "leader" }], ["DELETE", `/members/${id("maya")}`],
       ["POST", `/members/${id("maya")}/owner`], ["POST", "/leave"], ["PATCH", "/me", { playerName: "x" }],
@@ -98,6 +99,7 @@ describe.each(backends)("%s", (_name, makeStore) => {
     const addresses: [string, string, unknown?][] = [
       ["GET", "/resources"], ["GET", "/invites"], ["POST", "/invites", {}], ["PATCH", "", { tech: {} }], ["PUT", `/wars/${WAR}`, {}],
       ["PUT", `/wars/${WAR}/plans/2`, { spendAt: NOW.toISOString(), memberIds: [id("maya")] }], ["DELETE", `/wars/${WAR}/plans/2`],
+      ["PUT", `/resources/${id("liam")}`, {}], ["PUT", `/resources/${id("maya")}`, {}], ["POST", "/members", { names: ["x"] }],
       ["DELETE", `/members/${id("liam")}`], ["PATCH", `/members/${id("liam")}`, { role: "member" }], ["DELETE", ""],
     ];
     for (const [method, path, json] of addresses) expect([method + path, await status("maya", method, clan + path, json)]).toEqual([method + path, 403]);
@@ -130,7 +132,7 @@ describe.each(backends)("%s", (_name, makeStore) => {
   it("saves a member's own numbers and shows them to leaders", async () => {
     const { clan, id } = await setUp();
     expect(await status("maya", "PUT", `${clan}/resources/me`, { winders: 2_500, eggs: { mythic: 2 }, slots: [{ rarity: "epic", hoursLeft: 1.5 }] })).toBe(200);
-    expect((await call("maya", "GET", `${clan}/resources/me`)).body).toMatchObject({ data: { winders: 2_500, eggs: { mythic: 2, common: 0 }, keys: 8 } });
+    expect((await call("maya", "GET", `${clan}/resources/me`)).body).toMatchObject({ data: { winders: 2_500, eggs: { mythic: 2, common: null }, tickets: null, keys: 8 }, reportedBy: null });
     for (const leader of ["olivia", "liam"]) {
       const { body } = await call<MemberResources[]>(leader, "GET", `${clan}/resources`);
       expect(body).toHaveLength(3);
@@ -139,9 +141,41 @@ describe.each(backends)("%s", (_name, makeStore) => {
     }
   });
 
+  it("lets a leader fill in for someone, and says who did", async () => {
+    const { clan, id } = await setUp();
+    expect(await status("liam", "PUT", `${clan}/resources/${id("maya")}`, { tickets: 900, notes: "Told me on Discord" })).toBe(200);
+    expect((await call("maya", "GET", `${clan}/resources/me`)).body).toMatchObject({ data: { tickets: 900 }, reportedBy: "liam" });
+    // Once the member saves it themselves, it's theirs again.
+    await call("maya", "PUT", `${clan}/resources/me`, { tickets: 800 });
+    const all = (await call<MemberResources[]>("olivia", "GET", `${clan}/resources`)).body;
+    expect(all.find((r) => r.memberId === id("maya"))).toMatchObject({ data: { tickets: 800, notes: "" }, reportedBy: null });
+    // A member of another clan is out of reach.
+    const other = (await call<{ id: string }>("stranger", "POST", "/clans", { name: "Others", playerName: "S" })).body;
+    expect(await status("stranger", "PUT", `/clans/${other.id}/resources/${id("maya")}`, { tickets: 1 })).toBe(404);
+  });
+
+  it("holds a place for players who aren't on the site, and hands it over when they join", async () => {
+    const { clan, invite, id } = await setUp();
+    expect(await status("liam", "POST", `${clan}/members`, { names: ["Rook", "rook", "Maya", "Finch"] })).toBe(201);
+    const before = (await call<ClanDetail>("liam", "GET", clan)).body.members;
+    expect(before.filter((m) => !m.onSite).map((m) => m.name).sort()).toEqual(["Finch", "Rook"]);
+    const rook = before.find((m) => m.name === "Rook")!.id;
+    await call("liam", "PUT", `${clan}/resources/${rook}`, { winders: 700 });
+    expect(await status("olivia", "PATCH", `${clan}/members/${rook}`, { role: "leader" })).toBe(409);
+    expect(await status("olivia", "POST", `${clan}/members/${rook}/owner`)).toBe(409);
+
+    expect(await status("extra1", "POST", `/invites/${invite.code}/join`, { playerName: "ROOK" })).toBe(200);
+    expect((await call("extra1", "GET", clan)).body).toMatchObject({ memberId: rook, role: "member" });
+    expect((await call("extra1", "GET", `${clan}/resources/me`)).body).toMatchObject({ data: { winders: 700 }, reportedBy: "liam" });
+    // The name of someone who is here already can't be taken over.
+    await call("extra2", "POST", `/invites/${invite.code}/join`, { playerName: "maya" });
+    expect((await call<ClanDetail>("extra2", "GET", clan)).body.memberId).not.toBe(id("maya"));
+    expect(await status("liam", "POST", `${clan}/members`, { names: Array.from({ length: 48 }, (_, i) => `P${i}`) })).toBe(409);
+  });
+
   it("refuses numbers that make no sense", async () => {
     const { clan } = await setUp();
-    for (const bad of [{ winders: -1 }, { winders: 1.5 }, { winders: "9" }, { forgeLevel: 51 }, { tech: { mountCost: 31 } }, { slotCount: 2, slots: Array(3).fill({ rarity: "epic", hoursLeft: 0 }) }])
+    for (const bad of [{ winders: -1 }, { winders: 1.5 }, { winders: "9" }, { forgeLevel: 51 }, { tech: { extraEgg: 51 } }, { windersPerMount: 51 }, { ticketsPer5: 0 }, { skills: { rare: { copies: 9 } } }, { notes: "x".repeat(501) }, { slotCount: 2, slots: Array(3).fill({ rarity: "epic", hoursLeft: 0 }) }])
       expect(await status("maya", "PUT", `${clan}/resources/me`, bad)).toBe(400);
   });
 
@@ -180,7 +214,7 @@ describe.each(backends)("%s", (_name, makeStore) => {
 
   it("works out call-ups on the server, and shows a member only their own", async () => {
     const { clan, id } = await setUp();
-    await call("maya", "PUT", `${clan}/resources/me`, { winders: 500, mounts: 5, keys: 0 });
+    await call("maya", "PUT", `${clan}/resources/me`, { winders: 500, mounts: { rare: 5 }, keys: 0 });
     await call("liam", "PUT", `${clan}/resources/me`, { winders: 100, keys: 0 });
     const spendAt = new Date("2026-12-23T23:30:00Z").toISOString();
     expect(await status("liam", "PUT", `${clan}/wars/${WAR}/plans/2`, { spendAt, theirReserve: 7, memberIds: [id("maya"), id("liam")], note: "Quiet until 5:30" })).toBe(200);
@@ -208,7 +242,7 @@ describe.each(backends)("%s", (_name, makeStore) => {
   it("applies the clan's tech to call-ups", async () => {
     const { clan, id } = await setUp();
     expect(await status("liam", "PATCH", clan, { tech: { actions: { mountMerge: 10 }, days: { 2: 10 } } })).toBe(200);
-    await call("maya", "PUT", `${clan}/resources/me`, { mounts: 10, keys: 0 });
+    await call("maya", "PUT", `${clan}/resources/me`, { mounts: { common: 10 }, keys: 0 });
     await call("liam", "PUT", `${clan}/wars/${WAR}/plans/2`, { spendAt: "2026-12-23T23:30:00Z", memberIds: [id("maya")] });
     expect((await call<Plan[]>("liam", "GET", `${clan}/wars/${WAR}/plans`)).body[0].callUps[0].total).toBe(10_800);
   });

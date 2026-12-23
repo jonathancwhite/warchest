@@ -36,6 +36,16 @@ describe.skipIf(!url)("sign-in", () => {
     const { rows } = await pool.query('SELECT password FROM account a JOIN "user" u ON u.id = a."userId" WHERE u.email = $1', ["nora@example.com"]);
     expect(rows[0].password).not.toContain("correct horse");
   });
+  it("deletes an account with everything in it, but not while it owns a clan", async () => {
+    const signIn = await post("/api/auth/sign-in/email", { email: "nora@example.com", password: "correct horse battery" });
+    const cookie = signIn.headers.get("set-cookie")!.split(";")[0];
+    const remove = (password: string) => post("/api/auth/delete-user", { password }, cookie);
+    expect(await (await remove("correct horse battery")).json()).toMatchObject({ message: expect.stringContaining("You own a clan") });
+    await pool.query("DELETE FROM clans WHERE name = 'Night Shift'");
+    expect((await remove("wrong password")).status).toBe(400);
+    expect((await remove("correct horse battery")).status).toBe(200);
+    expect((await pool.query(`SELECT 1 FROM "user" WHERE email = 'nora@example.com'`)).rowCount).toBe(0);
+  });
   it("sends security headers", async () => {
     const response = await site.request(`${ORIGIN}/api/health`);
     expect(response.headers.get("content-security-policy")).toContain("default-src 'self'");

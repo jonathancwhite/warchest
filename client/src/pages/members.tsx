@@ -1,9 +1,10 @@
-import { Copy, Crown, Link2, MoreHorizontal, ShieldCheck, ShieldOff, Trash2, UserMinus, UserPlus } from "lucide-react";
+import { Copy, Crown, Leaf, Link2, MessageSquareText, MoreHorizontal, PencilLine, ShieldCheck, ShieldOff, Trash2, UserMinus, UserPlus, UsersRound } from "lucide-react";
 import { useState } from "react";
+import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 import type { Invite, Member, MemberResources, Role } from "@shared/api";
-import { MAX_CLAN_MEMBERS, RARITIES } from "@shared/war/data";
-import type { ResourceGroup, Resources } from "@shared/war/resources";
+import { MAX_CLAN_MEMBERS, RARITIES, SKILL_RARITIES, type Rarity } from "@shared/war/data";
+import { skillTotal, totalOf, type ResourceGroup, type Resources } from "@shared/war/resources";
 import { GROUP_ICON, Initials, Loading, PageHeader, Problem, RARITY_DOT, RoleBadge, rarityName } from "@/components/bits";
 import { useCurrentClan } from "@/components/shell";
 import {
@@ -14,25 +15,31 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useAllResources, useInvites, useSend } from "@/lib/api";
-import { runtime } from "@/lib/api";
+import { Textarea } from "@/components/ui/textarea";
+import { runtime, useAllResources, useInvites, useSend } from "@/lib/api";
 import { useNow } from "@/lib/time";
 import { ago, cn, compact, full } from "@/lib/utils";
 
-const eggCount = (r: Resources) => RARITIES.reduce((sum, x) => sum + r.eggs[x], 0) + r.slots.length;
-const COLUMNS: { label: string; icon: ResourceGroup; read: (r: Resources) => number }[] = [
-  { label: "Winders", icon: "winders", read: (r) => r.winders },
-  { label: "Mounts", icon: "mounts", read: (r) => r.mounts },
+const eggCount = (r: Resources) => (totalOf(r.eggs) === null && r.slots.length === 0 ? null : (totalOf(r.eggs) ?? 0) + r.slots.length);
+type Column = { label: string; short?: string; icon?: ResourceGroup; read: (r: Resources) => number | null };
+const COLUMNS: Column[] = [
+  { label: "Tickets", icon: "tickets", read: (r) => r.tickets },
+  { label: "Skills", icon: "skillUpgrades", read: skillTotal },
   { label: "Eggshells", icon: "eggshells", read: (r) => r.eggshells },
   { label: "Eggs", icon: "eggs", read: eggCount },
-  { label: "Pets", icon: "pets", read: (r) => r.pets },
-  { label: "Tickets", icon: "tickets", read: (r) => r.tickets },
+  { label: "Pets", icon: "pets", read: (r) => totalOf(r.pets) },
+  { label: "Winders", icon: "winders", read: (r) => r.winders },
+  { label: "Mounts", icon: "mounts", read: (r) => totalOf(r.mounts) },
   { label: "Hammers", icon: "hammers", read: (r) => r.hammers },
-  { label: "Vials", icon: "tech", read: (r) => r.vials },
+  { label: "Tech vials", icon: "tech", read: (r) => r.vials },
   { label: "Coins", icon: "coins", read: (r) => r.coins },
   { label: "Gems", icon: "gems", read: (r) => r.gems },
+  { label: "Green vials", short: "Green", read: (r) => r.greenVials },
 ];
+/** Blank isn't zero: the member didn't say. */
+const amount = (value: number | null) => (value === null ? "?" : compact(value));
 
 type Sort = "name" | "updated" | number;
 
@@ -41,7 +48,7 @@ export function MembersPage() {
   const { data, error, refetch } = useAllResources(clan.id, clan.leads);
   return (
     <>
-      <PageHeader title="Members" action={clan.leads && <InviteDialog />}>
+      <PageHeader title="Members" action={clan.leads && <div className="flex flex-wrap gap-2"><AddPlayers /><InviteDialog /></div>}>
         {clan.members.length} of {MAX_CLAN_MEMBERS} places taken.{clan.leads ? " Tap a name to see everything they have." : " Only your leaders can see what each person has."}
       </PageHeader>
       {clan.leads ? (
@@ -74,10 +81,10 @@ function Stockpiles({ resources }: { resources: MemberResources[] }) {
     .sort((a, b) => {
       if (sort === "updated") return (b.saved.updatedAt ?? "").localeCompare(a.saved.updatedAt ?? "");
       if (sort === "name") return a.member.name.localeCompare(b.member.name);
-      return COLUMNS[sort].read(b.saved.data) - COLUMNS[sort].read(a.saved.data);
+      return (COLUMNS[sort].read(b.saved.data) ?? -1) - (COLUMNS[sort].read(a.saved.data) ?? -1);
     });
   const known = rows.filter((r) => r.saved.updatedAt);
-  const total = (i: number) => known.reduce((sum, r) => sum + COLUMNS[i].read(r.saved.data), 0);
+  const total = (i: number) => known.reduce((sum, r) => sum + (COLUMNS[i].read(r.saved.data) ?? 0), 0);
   const shown = rows.find((r) => r.member.id === open);
   const head = (key: Sort, label: React.ReactNode, className?: string) => (
     <TableHead className={className} aria-sort={sort === key ? "descending" : undefined}>
@@ -100,8 +107,9 @@ function Stockpiles({ resources }: { resources: MemberResources[] }) {
                 <Initials name={member.name} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{member.name}</span>
-                  <span className="text-muted-foreground block text-xs">{saved.updatedAt ? `Updated ${ago(saved.updatedAt, +now)}` : "No numbers yet"}</span>
+                  <span className="text-muted-foreground block text-xs">{saved.updatedAt ? `Updated ${ago(saved.updatedAt, +now)}` : "No numbers yet"}{!member.onSite && ", not on the site"}</span>
                 </span>
+                {saved.data.notes && <NoteIcon />}
                 <RoleBadge role={member.role} />
               </button>
               <MemberMenu member={member} />
@@ -115,9 +123,9 @@ function Stockpiles({ resources }: { resources: MemberResources[] }) {
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               {head("name", "Member", "bg-card sticky left-0 z-10")}
-              {COLUMNS.map((c, i) => <Head key={c.label} label={c.label}>{head(i, c.label, "px-2 text-right")}</Head>)}
+              {COLUMNS.map((c, i) => <Head key={c.label} label={c.label}>{head(i, c.short ?? c.label, "px-1.5 text-right")}</Head>)}
               {head("updated", "Updated", "text-right")}
-              <TableHead className="w-0"><span className="sr-only">Actions</span></TableHead>
+              <TableHead className="bg-card sticky right-0 w-0"><span className="sr-only">Actions</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -128,20 +136,21 @@ function Stockpiles({ resources }: { resources: MemberResources[] }) {
                     <Initials name={member.name} className="size-8" />
                     <span className="max-w-40 truncate font-medium underline-offset-4 group-hover:underline">{member.name}</span>
                     <RoleIcon role={member.role} />
+                    {saved.data.notes && <NoteIcon />}
                   </button>
                 </TableCell>
                 {COLUMNS.map((c) => {
                   const value = c.read(saved.data);
-                  return <TableCell key={c.label} className={cn("px-2 text-right whitespace-nowrap tabular-nums", (!saved.updatedAt || value === 0) && "text-muted-foreground/60")} title={full(value)}>{saved.updatedAt ? compact(value) : "–"}</TableCell>;
+                  return <TableCell key={c.label} className={cn("px-1.5 text-right whitespace-nowrap tabular-nums", (!saved.updatedAt || !value) && "text-muted-foreground/60")} title={value === null ? "Left blank" : full(value)}>{saved.updatedAt ? amount(value) : "–"}</TableCell>;
                 })}
                 <TableCell className="text-muted-foreground text-right whitespace-nowrap">{ago(saved.updatedAt, +now)}</TableCell>
-                <TableCell className="py-1 pr-3"><MemberMenu member={member} /></TableCell>
+                <TableCell className="bg-card group-hover:bg-muted sticky right-0 py-1 pr-3 pl-1 transition-colors"><MemberMenu member={member} /></TableCell>
               </TableRow>
             ))}
             <TableRow className="bg-muted/50 hover:bg-muted/50 font-medium">
-              <TableCell className="bg-muted sticky left-0 z-10">Whole clan</TableCell>
+              <TableCell className="bg-muted sticky left-0 z-10">Whole clan <span className="text-muted-foreground block text-xs font-normal">{known.length} of {rows.length} filled in</span></TableCell>
               {COLUMNS.map((c, i) => <TableCell key={c.label} className="px-2 text-right whitespace-nowrap tabular-nums" title={full(total(i))}>{compact(total(i))}</TableCell>)}
-              <TableCell colSpan={2} className="text-muted-foreground text-right font-normal whitespace-nowrap">{known.length} of {rows.length} filled in</TableCell>
+              <TableCell colSpan={2} />
             </TableRow>
           </TableBody>
         </Table>
@@ -160,17 +169,18 @@ function RoleIcon({ role }: { role: Role }) {
   const word = role === "owner" ? "Owner" : "Leader";
   return <span title={word} className={role === "owner" ? "text-primary" : "text-muted-foreground"}><Icon className="size-4" aria-hidden="true" /><span className="sr-only">{word}</span></span>;
 }
+const NoteIcon = () => <span title="Left a note" className="text-muted-foreground"><MessageSquareText className="size-4" aria-hidden="true" /><span className="sr-only">Left a note</span></span>;
 const Head = ({ children }: { label: string; children: React.ReactNode }) => children;
 
-function Amounts({ values }: { values: { label: string; icon: ResourceGroup; value: number }[] }) {
+function Amounts({ values }: { values: (Omit<Column, "read"> & { value: number | null })[] }) {
   return (
     <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
       {values.map(({ label, icon, value }) => {
-        const Icon = GROUP_ICON[icon];
+        const Icon = icon ? GROUP_ICON[icon] : Leaf;
         return (
           <div key={label} className="flex items-center justify-between gap-3">
             <dt className="text-muted-foreground flex min-w-0 items-center gap-2"><Icon className="size-4 shrink-0" /> <span className="truncate">{label}</span></dt>
-            <dd className="font-medium whitespace-nowrap tabular-nums">{compact(value)}</dd>
+            <dd className="font-medium whitespace-nowrap tabular-nums">{amount(value)}</dd>
           </div>
         );
       })}
@@ -178,34 +188,87 @@ function Amounts({ values }: { values: { label: string; icon: ResourceGroup; val
   );
 }
 
+/** What someone has of each rarity. Shows nothing when they have none. */
+function Pills({ title, items }: { title: string; items: { rarity: Rarity; text: string }[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div>
+      <h3 className="mb-2.5 text-sm font-medium">{title}</h3>
+      <ul className="flex flex-wrap gap-2 text-sm">
+        {items.map(({ rarity, text }, i) => <li key={i} className="bg-muted flex items-center gap-2 rounded-full px-3 py-1.5"><span className={cn("size-2 rounded-full", RARITY_DOT[rarity])} /> {text}</li>)}
+      </ul>
+    </div>
+  );
+}
+const counted = (counts: Record<Rarity, number | null>) => RARITIES.filter((x) => counts[x]).map((rarity) => ({ rarity, text: `${full(counts[rarity]!)} ${rarityName(rarity)}` }));
+
 function Detail({ member, saved, now }: { member: Member; saved: MemberResources; now: number }) {
+  const clan = useCurrentClan();
   const r = saved.data;
-  const eggs = RARITIES.filter((x) => r.eggs[x] > 0);
   return (
     <DialogContent className="sm:max-w-lg">
       <DialogHeader>
         <DialogTitle className="flex items-center gap-3"><Initials name={member.name} /> <span className="min-w-0">{member.name}</span></DialogTitle>
-        <DialogDescription>{saved.updatedAt ? `Updated ${ago(saved.updatedAt, now)}` : "Hasn't added any numbers yet."}</DialogDescription>
+        <DialogDescription>
+          {saved.updatedAt ? `Updated ${ago(saved.updatedAt, now)}${saved.reportedBy ? ` by ${saved.reportedBy}` : ""}.` : "No numbers yet."}{!member.onSite && " Hasn't joined the site."}
+        </DialogDescription>
       </DialogHeader>
       {saved.updatedAt && (
         <div className="space-y-6">
-          <Amounts values={[...COLUMNS.filter((c) => c.label !== "Eggs").map((c) => ({ ...c, value: c.read(r) })), { label: "Dungeon keys", icon: "keys", value: r.keys }, { label: "Skill upgrades", icon: "skillUpgrades", value: r.skillUpgrades }]} />
-          <div>
-            <h3 className="mb-2.5 text-sm font-medium">Unhatched eggs</h3>
-            {eggs.length + r.slots.length === 0 ? <p className="text-muted-foreground text-sm">None.</p> : (
-              <ul className="flex flex-wrap gap-2 text-sm">
-                {eggs.map((x) => <li key={x} className="bg-muted flex items-center gap-2 rounded-full px-3 py-1.5"><span className={cn("size-2 rounded-full", RARITY_DOT[x])} /> {r.eggs[x]} {rarityName(x)}</li>)}
-                {r.slots.map((s, i) => {
-                  const left = Math.max(0, s.hoursLeft - (now - Date.parse(saved.updatedAt!)) / 3_600_000);
-                  return <li key={i} className="flex items-center gap-2 rounded-full border px-3 py-1.5"><span className={cn("size-2 rounded-full", RARITY_DOT[s.rarity])} /> {rarityName(s.rarity)}, {left === 0 ? "ready" : `${left < 1 ? "under 1" : Math.round(left)}h left`}</li>;
-                })}
-              </ul>
-            )}
-          </div>
-          <p className="text-muted-foreground text-sm">Forge level {r.forgeLevel}. Working on tech tier {["I", "II", "III", "IV", "V", "VI"][r.techTier - 1]}.</p>
+          {r.notes && <p className="bg-muted rounded-lg px-4 py-3 text-sm whitespace-pre-wrap">{r.notes}</p>}
+          <Amounts values={[...COLUMNS.map((c) => ({ ...c, value: c.read(r) })), { label: "Dungeon keys", icon: "keys", value: r.keys }]} />
+          <Pills title="Skills" items={SKILL_RARITIES.filter((x) => r.skills[x].count).map((rarity) => ({ rarity, text: `${full(r.skills[rarity].count!)} ${rarityName(rarity)}${r.skills[rarity].copies ? `, ${r.skills[rarity].copies} an upgrade` : ""}` }))} />
+          <Pills
+            title="Unhatched eggs"
+            items={[
+              ...counted(r.eggs),
+              ...r.slots.map((s) => {
+                const left = Math.max(0, s.hoursLeft - (now - Date.parse(saved.updatedAt!)) / 3_600_000);
+                return { rarity: s.rarity, text: `${rarityName(s.rarity)} hatching, ${left === 0 ? "ready" : `${left < 1 ? "under 1" : Math.round(left)}h left`}` };
+              }),
+            ]}
+          />
+          <Pills title="Hatched pets" items={counted(r.pets)} />
+          <Pills title="Mounts" items={counted(r.mounts)} />
+          <dl className="text-muted-foreground grid grid-cols-[1fr_auto] gap-x-6 gap-y-2 text-sm">
+            <dt>Tickets for 5 skill summons</dt><dd className="text-foreground text-right tabular-nums">{r.ticketsPer5 ?? "?"}</dd>
+            <dt>Winders for 1 mount summon</dt><dd className="text-foreground text-right tabular-nums">{r.windersPerMount ?? "?"}</dd>
+            <dt>Extra egg chance</dt><dd className="text-foreground text-right tabular-nums">{r.tech.extraEgg}%</dd>
+            <dt>Extra mount chance</dt><dd className="text-foreground text-right tabular-nums">{r.tech.extraMount}%</dd>
+            <dt>Forge level</dt><dd className="text-foreground text-right tabular-nums">{r.forgeLevel}</dd>
+            <dt>Tech tier</dt><dd className="text-foreground text-right">{["I", "II", "III", "IV", "V", "VI"][r.techTier - 1]}</dd>
+          </dl>
         </div>
       )}
+      {member.id !== clan.memberId && <Button asChild variant="outline"><Link to={`/c/${clan.id}/members/${member.id}`}><PencilLine /> Fill in for {member.name}</Link></Button>}
     </DialogContent>
+  );
+}
+
+/** For players who are in the clan but haven't made an account here. */
+function AddPlayers() {
+  const clan = useCurrentClan();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const names = [...new Set(text.split(/[\n,]/).map((n) => n.trim()).filter(Boolean))];
+  const send = useSend({ done: "Added. You can fill in their numbers now.", onDone: () => { setOpen(false); setText(""); } });
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild><Button variant="outline"><UsersRound /> Add players</Button></DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Add players who aren't on the site</DialogTitle>
+          <DialogDescription>Leaders can fill in for them. When someone joins with your invite under the same name, this becomes theirs, numbers and all.</DialogDescription>
+        </DialogHeader>
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); send.mutate({ path: `/clans/${clan.id}/members`, json: { names } }); }}>
+          <div className="space-y-2">
+            <Label htmlFor="player-names">Names in the game, one on each line</Label>
+            <Textarea id="player-names" rows={7} value={text} onChange={(e) => setText(e.target.value)} />
+          </div>
+          <Button type="submit" className="w-full" disabled={names.length === 0 || send.isPending}>{names.length > 1 ? `Add ${names.length} players` : "Add player"}</Button>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -213,22 +276,25 @@ function MemberMenu({ member }: { member: Member }) {
   const clan = useCurrentClan();
   const [ask, setAsk] = useState<"remove" | "owner" | null>(null);
   const send = useSend();
+  const navigate = useNavigate();
   const path = `/clans/${clan.id}/members/${member.id}`;
   const owner = clan.role === "owner";
-  if (member.id === clan.memberId || (!owner && member.role !== "member")) return <span className="block size-9" />;
+  const mayRemove = owner || member.role === "member";
+  if (member.id === clan.memberId) return <span className="block size-9" />;
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`Manage ${member.name}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {owner && (member.role === "member" ? (
+          <DropdownMenuItem onSelect={() => navigate(`/c/${clan.id}/members/${member.id}`)}><PencilLine /> Fill in for them</DropdownMenuItem>
+          {owner && member.onSite && (member.role === "member" ? (
             <DropdownMenuItem onSelect={() => send.mutate({ path, method: "PATCH", json: { role: "leader" } }, { onSuccess: () => toast.success(`${member.name} is a leader now`) })}><ShieldCheck /> Make a leader</DropdownMenuItem>
           ) : (
             <DropdownMenuItem onSelect={() => send.mutate({ path, method: "PATCH", json: { role: "member" } }, { onSuccess: () => toast.success(`${member.name} is a member again`) })}><ShieldOff /> Remove as leader</DropdownMenuItem>
           ))}
-          {owner && <DropdownMenuItem onSelect={() => setAsk("owner")}><Crown /> Make the owner</DropdownMenuItem>}
-          {owner && <DropdownMenuSeparator />}
-          <DropdownMenuItem variant="destructive" onSelect={() => setAsk("remove")}><UserMinus /> Remove from clan</DropdownMenuItem>
+          {owner && member.onSite && <DropdownMenuItem onSelect={() => setAsk("owner")}><Crown /> Make the owner</DropdownMenuItem>}
+          {mayRemove && <DropdownMenuSeparator />}
+          {mayRemove && <DropdownMenuItem variant="destructive" onSelect={() => setAsk("remove")}><UserMinus /> Remove from clan</DropdownMenuItem>}
         </DropdownMenuContent>
       </DropdownMenu>
       <AlertDialog open={ask !== null} onOpenChange={(open) => !open && setAsk(null)}>

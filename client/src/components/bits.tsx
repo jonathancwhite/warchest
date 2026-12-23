@@ -101,16 +101,9 @@ export function Field({ label, hint, error, children }: { label: string; hint?: 
   );
 }
 
-/** A number box that also takes "12.5k" and "1.2m", as the game writes them. */
-export function NumberInput({
-  value,
-  onChange,
-  max = 1_000_000_000,
-  decimals = false,
-  className,
-  suffix,
-  ...props
-}: { value: number; onChange: (value: number) => void; max?: number; decimals?: boolean; suffix?: string } & Omit<React.ComponentProps<"input">, "value" | "onChange" | "max">) {
+type BoxProps = { max?: number; decimals?: boolean; suffix?: string } & Omit<React.ComponentProps<"input">, "value" | "onChange" | "max">;
+
+function NumberBox({ value, shown, onNumber, max = 1_000_000_000, decimals = false, className, suffix, ...props }: BoxProps & { value: number; shown: string; onNumber: (value: number, text: string) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   const parsed = draft === null ? value : readNumber(draft);
   const bad = parsed === null || parsed > max;
@@ -121,18 +114,28 @@ export function NumberInput({
         inputMode={max >= 1_000_000 ? "text" : decimals ? "decimal" : "numeric"}
         autoComplete="off"
         className={cn("tabular-nums", suffix && "pr-9", className)}
-        value={draft ?? (value === 0 ? "" : decimals ? String(value) : full(value))}
-        placeholder={props.placeholder ?? "0"}
+        value={draft ?? shown}
         aria-invalid={bad || undefined}
         onFocus={(e) => e.target.select()}
         onChange={(e) => {
           setDraft(e.target.value);
           const next = readNumber(e.target.value);
-          if (next !== null && next <= max) onChange(decimals ? next : Math.round(next));
+          if (next !== null && next <= max) onNumber(decimals ? next : Math.round(next), e.target.value.trim());
         }}
         onBlur={() => setDraft(null)}
       />
       {suffix && <span className="text-muted-foreground pointer-events-none absolute inset-y-0 right-3 grid place-items-center text-sm">{suffix}</span>}
     </div>
   );
+}
+const write = (value: number, decimals?: boolean) => (decimals ? String(value) : full(value));
+
+/** A number box that also takes "12.5k" and "1.2m", as the game writes them. Empty is 0. */
+export function NumberInput({ value, onChange, ...props }: BoxProps & { value: number; onChange: (value: number) => void }) {
+  return <NumberBox placeholder="0" {...props} value={value} shown={value === 0 ? "" : write(value, props.decimals)} onNumber={onChange} />;
+}
+
+/** The same, but empty means "not given" and 0 means none. */
+export function StockInput({ value, onChange, ...props }: BoxProps & { value: number | null; onChange: (value: number | null) => void }) {
+  return <NumberBox placeholder="Blank" {...props} value={value ?? 0} shown={value === null ? "" : write(value, props.decimals)} onNumber={(n, text) => onChange(text === "" ? null : n)} />;
 }

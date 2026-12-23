@@ -49,9 +49,25 @@ export function memoryStore(clock: () => Date = () => new Date()): Store {
     async memberByUser(clanId, userId) {
       return copy(inClan(clanId).find((m) => m.userId === userId) ?? null);
     },
+    async addPlayers(clanId, names, max) {
+      const taken = new Set(inClan(clanId).map((m) => m.name.toLowerCase()));
+      const fresh = names.filter((name) => !taken.has(name.toLowerCase()) && taken.add(name.toLowerCase()));
+      if (inClan(clanId).length + fresh.length > max) return "full";
+      for (const name of fresh) {
+        const m: MemberRow = { id: id(), clanId, userId: null, name, role: "member", joinedAt: clock() };
+        members.set(m.id, m);
+      }
+      return "ok";
+    },
     async join(invite, userId, playerName, max) {
       const live = invites.get(invite.id);
       if (!live) return "gone";
+      const waiting = inClan(invite.clanId).find((m) => m.userId === null && m.name.toLowerCase() === playerName.toLowerCase());
+      if (waiting) {
+        waiting.userId = userId;
+        live.uses += 1;
+        return "ok";
+      }
       if (inClan(invite.clanId).length >= max) return "full";
       const m: MemberRow = { id: id(), clanId: invite.clanId, userId, name: playerName, role: "member", joinedAt: clock() };
       members.set(m.id, m);
@@ -76,9 +92,9 @@ export function memoryStore(clock: () => Date = () => new Date()): Store {
     async resourcesFor(memberId) {
       return copy(resources.get(memberId) ?? null);
     },
-    async saveResources(memberId, data) {
+    async saveResources(memberId, data, by) {
       const updatedAt = clock();
-      resources.set(memberId, { memberId, data: copy(data), updatedAt });
+      resources.set(memberId, { memberId, data: copy(data), updatedAt, updatedBy: by });
       return updatedAt;
     },
     async invites(clanId) {

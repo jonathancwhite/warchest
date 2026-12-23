@@ -17,6 +17,11 @@ export const askForReset = async (email: string) => check(await auth().requestPa
 export const resetPassword = async (token: string, newPassword: string) => check(await auth().resetPassword({ token, newPassword }));
 export const signInWithDiscord = async (next: string) => check(await auth().signIn.social({ provider: "discord", callbackURL: next }));
 
+export async function deleteAccount(password: string) {
+  check(await auth().deleteUser(password ? { password } : {}));
+  window.location.assign("/");
+}
+
 export async function signOut() {
   if (!runtime.demo) await auth().signOut().catch(() => {});
   if (runtime.demo) window.location.reload();

@@ -54,12 +54,29 @@ export function pgStore(pool: pg.Pool): Store {
     members: (clanId) => all<MemberRow>(`SELECT ${MEMBER} FROM members WHERE clan_id = $1 ORDER BY joined_at, id`, [clanId]),
     memberByUser: (clanId, userId) =>
       one<MemberRow>(`SELECT ${MEMBER} FROM members WHERE clan_id = $1 AND user_id = $2`, [clanId, userId]),
+    addPlayers: (clanId, names, max) =>
+      inTransaction(async (client) => {
+        await client.query("SELECT 1 FROM clans WHERE id = $1 FOR UPDATE", [clanId]);
+        const { rows } = await client.query<{ name: string }>("SELECT lower(name) AS name FROM members WHERE clan_id = $1", [clanId]);
+        const taken = new Set(rows.map((row) => row.name));
+        const fresh = names.filter((name) => !taken.has(name.toLowerCase()) && taken.add(name.toLowerCase()));
+        if (rows.length + fresh.length > max) return "full" as const;
+        await client.query("INSERT INTO members (clan_id, name, role) SELECT $1, n, 'member' FROM unnest($2::text[]) n", [clanId, fresh]);
+        return "ok" as const;
+      }),
     join: (invite, userId, playerName, max) =>
       inTransaction(async (client) => {
         // Lock the clan so two people can't both take the last place.
         await client.query("SELECT 1 FROM clans WHERE id = $1 FOR UPDATE", [invite.clanId]);
         const used = await client.query("UPDATE invites SET uses = uses + 1 WHERE id = $1 AND expires_at > now()", [invite.id]);
         if (!used.rowCount) return "gone" as const;
+        const claimed = await client.query(
+          `UPDATE members SET user_id = $2 WHERE id = (
+             SELECT id FROM members WHERE clan_id = $1 AND user_id IS NULL AND lower(name) = lower($3) LIMIT 1
+           ) AND NOT EXISTS (SELECT 1 FROM members WHERE clan_id = $1 AND user_id = $2)`,
+          [invite.clanId, userId, playerName],
+        );
+        if (claimed.rowCount) return "ok" as const;
         const { rows } = await client.query<{ n: number }>("SELECT count(*)::int AS n FROM members WHERE clan_id = $1", [invite.clanId]);
         if (rows[0].n >= max) {
           await client.query("UPDATE invites SET uses = uses - 1 WHERE id = $1", [invite.id]);
@@ -89,17 +106,17 @@ export function pgStore(pool: pg.Pool): Store {
 
     resources: (clanId) =>
       all<ResourceRow>(
-        `SELECT r.member_id AS "memberId", r.data, r.updated_at AS "updatedAt"
+        `SELECT r.member_id AS "memberId", r.data, r.updated_at AS "updatedAt", r.updated_by AS "updatedBy"
          FROM resources r JOIN members m ON m.id = r.member_id WHERE m.clan_id = $1`,
         [clanId],
       ),
     resourcesFor: (memberId) =>
-      one<ResourceRow>('SELECT member_id AS "memberId", data, updated_at AS "updatedAt" FROM resources WHERE member_id = $1', [memberId]),
-    async saveResources(memberId, data) {
+      one<ResourceRow>('SELECT member_id AS "memberId", data, updated_at AS "updatedAt", updated_by AS "updatedBy" FROM resources WHERE member_id = $1', [memberId]),
+    async saveResources(memberId, data, by) {
       const row = await one<{ at: Date }>(
-        `INSERT INTO resources (member_id, data) VALUES ($1, $2)
-         ON CONFLICT (member_id) DO UPDATE SET data = EXCLUDED.data, updated_at = now() RETURNING updated_at AS at`,
-        [memberId, JSON.stringify(data)],
+        `INSERT INTO resources (member_id, data, updated_by) VALUES ($1, $2, $3)
+         ON CONFLICT (member_id) DO UPDATE SET data = EXCLUDED.data, updated_by = EXCLUDED.updated_by, updated_at = now() RETURNING updated_at AS at`,
+        [memberId, JSON.stringify(data), by],
       );
       return row!.at;
     },

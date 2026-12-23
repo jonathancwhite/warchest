@@ -11,13 +11,14 @@ import {
   POINTS,
   RARITIES,
   RESOURCE_DAYS,
+  SKILL_RARITIES,
   TECH_TIERS,
   type ActionKey,
   type Rarity,
   type ResourceDay,
   type WarDay,
 } from "./data.js";
-import type { ResourceGroup, Resources } from "./resources.js";
+import { totalOf, type ResourceGroup, type Resources } from "./resources.js";
 
 /** Levels of the clan's "war points from ..." and "Clan War Day N" nodes. */
 export interface ClanTech {
@@ -74,6 +75,13 @@ export function forgePointsPerItem(level: number): number {
   const [one, two] = FORGE_POINT_SHARE[Math.min(Math.max(level, 1), FORGE_POINT_SHARE.length) - 1];
   return (one + two * 2 + (100 - one - two) * 3) / 100;
 }
+
+/** Upgrades the copies on hand can pay for. A rarity with no price given counts as none. */
+export const skillUpgrades = (r: Resources): number =>
+  SKILL_RARITIES.reduce((sum, rarity) => {
+    const { count, copies } = r.skills[rarity];
+    return sum + (count && copies ? Math.floor(count / copies) : 0);
+  }, 0);
 
 /** Vials, hours and gems for an average level in a tier, after the member's own tech. */
 export function techUpgradeCost(tier: number, tech: Resources["tech"]) {
@@ -151,7 +159,7 @@ function fillSlots(r: Resources, prep: number, since: number, useSpare: boolean)
   const speed = 1 + pct(r.tech.eggTimer);
   const ready: Rarity[] = [];
   const toStart: Rarity[] = [];
-  const spare = { ...r.eggs };
+  const spare = Object.fromEntries(RARITIES.map((rarity) => [rarity, r.eggs[rarity] ?? 0])) as Record<Rarity, number>;
   for (const slot of r.slots) if (slot.hoursLeft - since <= prep) ready.push(slot.rarity);
   if (useSpare) {
     const byValue = [...RARITIES].reverse();
@@ -183,32 +191,35 @@ export function scoreMember(r: Resources, options: ScoreOptions): MemberScore {
     lines.push({ action, group, task, count, each, points });
   };
 
-  if (use("hammers") && r.hammers > 0) {
+  if (use("hammers") && r.hammers) {
     const items = r.hammers / (1 - pct(r.tech.freeForge));
     add("forge", "hammers", items, forgePointsPerItem(r.forgeLevel), `Forge with ${plural(r.hammers, "hammer")}`);
   }
   if (use("keys")) add("key", "keys", r.keys, POINTS.key, `Use ${plural(r.keys, "dungeon key")}`);
   if (use("tickets")) {
-    const skills = Math.floor(r.tickets / (COSTS.ticketsPerSkill * (1 - pct(r.tech.skillCost))) + 1e-9);
+    const skills = Math.floor((r.tickets ?? 0) / ((r.ticketsPer5 ?? COSTS.ticketsPer5Skills) / 5) + 1e-9);
     add("skillSummon", "tickets", skills, POINTS.skillSummon, `Summon ${plural(skills, "skill")}`);
   }
-  if (use("skillUpgrades"))
-    add("skillUpgrade", "skillUpgrades", r.skillUpgrades, POINTS.skillUpgrade, `Upgrade skills ${plural(r.skillUpgrades, "time")}`);
+  if (use("skillUpgrades")) {
+    const upgrades = skillUpgrades(r);
+    add("skillUpgrade", "skillUpgrades", upgrades, POINTS.skillUpgrade, `Upgrade skills ${plural(upgrades, "time")}`);
+  }
 
   if (day === 2 || day === 4) {
     if (use("winders")) {
-      const summons = Math.floor(r.winders / (COSTS.windersPerMount * (1 - pct(r.tech.mountCost))) + 1e-9);
+      const summons = Math.floor((r.winders ?? 0) / (r.windersPerMount ?? COSTS.windersPerMount) + 1e-9);
       const gained = summons * (1 + pct(r.tech.extraMount));
       add("mountSummon", "winders", gained, POINTS.mountSummon, `Summon ${plural(summons, "mount")}`);
       add("mountMerge", "winders", gained, POINTS.mountMerge, `Merge the ${fmt(gained)} you summon`);
     }
-    if (use("mounts")) add("mountMerge", "mounts", r.mounts, POINTS.mountMerge, `Merge ${plural(r.mounts, "spare mount")}`);
+    const mounts = totalOf(r.mounts) ?? 0;
+    if (use("mounts")) add("mountMerge", "mounts", mounts, POINTS.mountMerge, `Merge ${plural(mounts, "spare mount")}`);
   }
 
   if (day === 2 || day === 4 || day === 5) {
-    const gems = use("gems") ? r.gems : 0;
-    const coins = use("coins") ? r.coins : 0;
-    const vials = use("tech") ? r.vials : 0;
+    const gems = use("gems") ? (r.gems ?? 0) : 0;
+    const coins = use("coins") ? (r.coins ?? 0) : 0;
+    const vials = use("tech") ? (r.vials ?? 0) : 0;
     // Gems on tech beat gems on the forge at every tier, so tech goes first.
     const tech =
       day !== 4 && use("tech") ? runTech(r, gems, vials, prep, since) : { done: [], gemsUsed: 0, vialsUsed: 0 };
@@ -236,11 +247,12 @@ export function scoreMember(r: Resources, options: ScoreOptions): MemberScore {
       add("petMerge", "eggs", spare, POINTS.petMerge, `Merge ${plural(spare, "spare egg")}`);
     }
     if (use("eggshells")) {
-      const bought = Math.floor(r.eggshells / COSTS.shellsPerEgg);
+      const bought = Math.floor((r.eggshells ?? 0) / COSTS.shellsPerEgg);
       const eggs = bought * (1 + pct(r.tech.extraEgg));
       add("petMerge", "eggshells", eggs, POINTS.petMerge, `Summon ${plural(bought, "egg")} and merge them`);
     }
-    if (use("pets")) add("petMerge", "pets", r.pets, POINTS.petMerge, `Merge ${plural(r.pets, "spare pet")}`);
+    const pets = totalOf(r.pets) ?? 0;
+    if (use("pets")) add("petMerge", "pets", pets, POINTS.petMerge, `Merge ${plural(pets, "spare pet")}`);
   }
 
   lines.sort((a, b) => b.points - a.points);

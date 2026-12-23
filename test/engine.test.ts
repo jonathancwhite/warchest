@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { clanBoost, forgePointsPerItem, planSnipe, pointsNeeded, scoreMember, techUpgradeCost, type ClanTech } from "../shared/war/engine.js";
 import { ACTION_KEYS, FORGE_POINT_SHARE, FORGE_UPGRADES, HATCH_HOURS, POINTS, RARITIES, RESOURCE_DAYS, VICTORY_POINTS } from "../shared/war/data.js";
-import { resourcesSchema } from "../shared/war/resources.js";
+import { leftBlank, resourcesSchema, totalOf } from "../shared/war/resources.js";
 
 const have = (input: Record<string, unknown>) => resourcesSchema.parse({ keys: 0, ...input });
 const points = (r: ReturnType<typeof have>, day: 1 | 2 | 3 | 4 | 5, action: string, extra = {}) =>
@@ -12,9 +12,9 @@ const points = (r: ReturnType<typeof have>, day: 1 | 2 | 3 | 4 | 5, action: stri
  * Three members, no clan tech.
  */
 const sheet = [
-  have({ keys: 8, hammers: 38_738, forgeLevel: 25, mounts: 3_567, winders: 3_838, tickets: 29_488, pets: 483, tech: { mountCost: 10, extraMount: 0, skillCost: 15, freeForge: 10 } }),
-  have({ keys: 8, hammers: 388, forgeLevel: 13, mounts: 0, winders: 12_683, tickets: 288, pets: 27, tech: { mountCost: 5, extraMount: 10, skillCost: 10, freeForge: 0 } }),
-  have({ keys: 8, hammers: 2_837, forgeLevel: 35, mounts: 38, winders: 9_373, tickets: 49_438, pets: 1_873, tech: { mountCost: 0, extraMount: 15, skillCost: 5, freeForge: 10 } }),
+  have({ keys: 8, hammers: 38_738, forgeLevel: 25, mounts: { common: 3_567 }, winders: 3_838, windersPerMount: 45, tickets: 29_488, ticketsPer5: 170, pets: { common: 483 }, tech: { extraMount: 0, freeForge: 10 } }),
+  have({ keys: 8, hammers: 388, forgeLevel: 13, mounts: { common: 0 }, winders: 12_683, windersPerMount: 47.5, tickets: 288, ticketsPer5: 180, pets: { common: 27 }, tech: { extraMount: 10, freeForge: 0 } }),
+  have({ keys: 8, hammers: 2_837, forgeLevel: 35, mounts: { common: 38 }, winders: 9_373, windersPerMount: 50, tickets: 49_438, ticketsPer5: 190, pets: { common: 1_873 }, tech: { extraMount: 15, freeForge: 10 } }),
 ];
 const clan = (day: 1 | 2 | 3 | 4 | 5, action: string) => sheet.reduce((sum, r) => sum + points(r, day, action), 0);
 
@@ -79,8 +79,8 @@ describe("game data", () => {
 
 describe("what scores when", () => {
   const everything = have({
-    keys: 8, hammers: 100, tickets: 400, skillUpgrades: 2, winders: 500, mounts: 3, coins: 5_000_000, gems: 3_000, vials: 50_000,
-    eggshells: 1_000, pets: 4, eggs: { rare: 2 }, slots: [{ rarity: "mythic", hoursLeft: 0 }], forgeLevel: 20, techTier: 4,
+    keys: 8, hammers: 100, tickets: 400, skills: { rare: { count: 9, copies: 4 } }, winders: 500, mounts: { common: 3 }, coins: 5_000_000, gems: 3_000, vials: 50_000,
+    eggshells: 1_000, pets: { common: 4 }, eggs: { rare: 2 }, slots: [{ rarity: "mythic", hoursLeft: 0 }], forgeLevel: 20, techTier: 4,
   });
   it.each([
     [1, ["forge", "key", "skillSummon", "skillUpgrade"]],
@@ -113,12 +113,49 @@ describe("winders and eggshells", () => {
     expect(scoreMember(have({ winders: 50 }), { day: 2 }).total).toBe(1_200);
     expect(scoreMember(have({ winders: 49 }), { day: 2 }).total).toBe(0);
   });
-  it("a 30% discount makes 35 winders enough", () => {
-    expect(scoreMember(have({ winders: 35, tech: { mountCost: 30 } }), { day: 4 }).total).toBe(1_200);
+  it("uses the price the member sees, and the full price when they left it blank", () => {
+    expect(scoreMember(have({ winders: 35, windersPerMount: 35 }), { day: 4 }).total).toBe(1_200);
   });
   it("100 eggshells are worth 1,250", () => {
     expect(scoreMember(have({ eggshells: 1_099 }), { day: 3 }).total).toBe(12_500);
     expect(scoreMember(have({ eggshells: 1_000, tech: { extraEgg: 50 } }), { day: 3 }).total).toBe(18_750);
+  });
+});
+
+describe("skills", () => {
+  it("5 skills for the price of 5, at 125 points each", () => {
+    expect(points(have({ tickets: 200 }), 1, "skillSummon")).toBe(625);
+    expect(points(have({ tickets: 200, ticketsPer5: 160 }), 1, "skillSummon")).toBe(6 * 125);
+  });
+  it("counts the upgrades each rarity's copies can pay for", () => {
+    const r = have({ skills: { common: { count: 48, copies: 8 }, epic: { count: 14, copies: 5 }, mythic: { count: 9 }, rare: { copies: 3 } } });
+    // 6 common and 2 epic. Mythic has no upgrade cost, so it counts as none.
+    expect(points(r, 1, "skillUpgrade")).toBe(8 * 125);
+    expect(points(r, 3, "skillUpgrade")).toBe(8 * 125);
+    expect(points(r, 2, "skillUpgrade")).toBe(0);
+  });
+});
+
+describe("what a member leaves blank", () => {
+  it("is not zero, and counts as nothing", () => {
+    const r = have({ winders: 0, mounts: { epic: 2 } });
+    expect(r.tickets).toBeNull();
+    expect(r.winders).toBe(0);
+    expect(leftBlank(r)).toContain("tickets");
+    expect(leftBlank(r)).not.toContain("winders");
+    expect(leftBlank(r)).not.toContain("mounts");
+    for (const day of RESOURCE_DAYS) expect(scoreMember(have({}), { day }).total).toBe(0);
+  });
+  it("covers a skill count with no upgrade cost", () => {
+    expect(leftBlank(have({ skills: { rare: { count: 4 } } }))).toContain("skillUpgrades");
+    expect(leftBlank(have({ skills: { rare: { count: 4, copies: 2 } } }))).not.toContain("skillUpgrades");
+  });
+  it("adds up rarities, and stays blank when all of them are", () => {
+    expect(totalOf(have({ pets: { common: 3, mythic: 1 } }).pets)).toBe(4);
+    expect(totalOf(have({}).pets)).toBeNull();
+  });
+  it("green vials and notes never score", () => {
+    for (const day of RESOURCE_DAYS) expect(scoreMember(have({ greenVials: 900, notes: "Away" }), { day }).total).toBe(0);
   });
 });
 

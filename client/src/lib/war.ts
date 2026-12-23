@@ -3,7 +3,7 @@ import { promisedTo } from "@shared/api";
 import { dayWindow, hoursBetween } from "@shared/war/calendar";
 import { ACTIONS, VICTORY_POINTS, VICTORY_POINTS_TO_WIN, WAR_DAYS, type ActionKey, type ResourceDay, type WarDay } from "@shared/war/data";
 import { scoreMember, type ClanTech, type MemberScore } from "@shared/war/engine";
-import type { ResourceGroup } from "@shared/war/resources";
+import { leftBlank, type ResourceGroup } from "@shared/war/resources";
 
 export const actionsOn = (day: WarDay): ActionKey[] =>
   (Object.keys(ACTIONS) as ActionKey[]).filter((key) => (ACTIONS[key].days as readonly number[]).includes(day));
@@ -53,7 +53,7 @@ export function scoreClan(input: {
   now: Date;
   spendAt: Date;
   exclude?: ResourceGroup[];
-}): { member: Member; updatedAt: string | null; score: MemberScore; promised: ResourceGroup[] }[] {
+}): { member: Member; updatedAt: string | null; score: MemberScore; promised: ResourceGroup[]; blank: ResourceGroup[] }[] {
   const byId = new Map(input.resources.map((r) => [r.memberId, r]));
   return input.members.map((member) => {
     const saved = byId.get(member.id);
@@ -68,6 +68,6 @@ export function scoreClan(input: {
           exclude: [...(input.exclude ?? []), ...promised],
         })
       : { total: 0, lines: [] };
-    return { member, updatedAt: saved?.updatedAt ?? null, score, promised };
+    return { member, updatedAt: saved?.updatedAt ?? null, score, promised, blank: saved?.updatedAt ? leftBlank(saved.data) : [] };
   });
 }

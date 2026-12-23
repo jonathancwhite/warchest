@@ -1,72 +1,53 @@
-import { ChevronDown, Plus, X } from "lucide-react";
+import { Check, ChevronDown, Plus, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { Navigate, useNavigate, useParams } from "react-router";
 import { useBlocker } from "@/lib/blocker";
 import { dayMiddle, dayWindow, hoursBetween, warDayNumber, warStart } from "@shared/war/calendar";
 import {
-  COSTS, FORGE_ASCENSION_GATE, MAX_FORGE_LEVEL, PERSONAL_TECH, PERSONAL_TECH_KEYS, RARITIES, RESOURCE_DAYS, TECH_TIERS, type Rarity, type ResourceDay,
+  COSTS, FORGE_ASCENSION_GATE, MAX_FORGE_LEVEL, PERSONAL_TECH, PERSONAL_TECH_KEYS, RARITIES, RESOURCE_DAYS, SKILL_COPIES, SKILL_RARITIES, TECH_TIERS,
+  type PersonalTechKey, type Rarity, type ResourceDay,
 } from "@shared/war/data";
-import { scoreMember } from "@shared/war/engine";
-import type { ResourceGroup, Resources } from "@shared/war/resources";
-import { Field, GROUP_ICON, Loading, NumberInput, PageHeader, Problem, RARITY_DOT, rarityName } from "@/components/bits";
+import { scoreMember, skillUpgrades } from "@shared/war/engine";
+import { totalOf, type ResourceGroup, type Resources } from "@shared/war/resources";
+import { Field, GROUP_ICON, Loading, NumberInput, PageHeader, Problem, RARITY_DOT, rarityName, StockInput } from "@/components/bits";
 import { useCurrentClan } from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { NativeSelect } from "@/components/ui/native-select";
-import { useMyResources, useSend } from "@/lib/api";
+import { Textarea } from "@/components/ui/textarea";
+import { useAllResources, useMyResources, useSend } from "@/lib/api";
 import { useNow } from "@/lib/time";
-import { ago, cn, compact, weekday } from "@/lib/utils";
+import { ago, cn, compact, full, weekday } from "@/lib/utils";
 import { DAY_FOCUS } from "@/lib/war";
-
-type CountKey = "hammers" | "keys" | "tickets" | "skillUpgrades" | "winders" | "mounts" | "coins" | "gems" | "vials" | "eggshells" | "pets";
-const STOCK: { title: string; note: string; fields: { key: CountKey; label: string; icon: ResourceGroup; hint?: string }[] }[] = [
-  {
-    title: "Mounts",
-    note: "Score on Days 2 and 4.",
-    fields: [
-      { key: "winders", label: "Winders", icon: "winders", hint: `${COSTS.windersPerMount} a mount before discounts` },
-      { key: "mounts", label: "Spare mounts", icon: "mounts", hint: "Only ones you'd merge" },
-    ],
-  },
-  {
-    title: "Pets and eggs",
-    note: "Score on Days 3 and 5.",
-    fields: [
-      { key: "eggshells", label: "Eggshells", icon: "eggshells", hint: `${COSTS.shellsPerEgg} an egg` },
-      { key: "pets", label: "Spare pets", icon: "pets", hint: "Only ones you'd merge" },
-    ],
-  },
-  {
-    title: "Skills, hammers and keys",
-    note: "Skills score on Days 1 and 3, hammers on 1, 3 and 5, keys on 1 and 4.",
-    fields: [
-      { key: "tickets", label: "Skill tickets", icon: "tickets" },
-      { key: "skillUpgrades", label: "Skill upgrades ready", icon: "skillUpgrades" },
-      { key: "hammers", label: "Hammers", icon: "hammers" },
-      { key: "keys", label: "Dungeon keys", icon: "keys", hint: "8 free ones a day" },
-    ],
-  },
-  {
-    title: "Tech and forge",
-    note: "Tech scores on Days 2 and 5, the forge on 2 and 4.",
-    fields: [
-      { key: "vials", label: "Tech vials", icon: "tech" },
-      { key: "coins", label: "Coins", icon: "coins" },
-      { key: "gems", label: "Gems for war", icon: "gems", hint: "Only what you'd spend" },
-    ],
-  },
-];
 
 export function ResourcesPage() {
   const clan = useCurrentClan();
   const { data, error, refetch } = useMyResources(clan.id);
   if (error && !data) return <Problem message={error.message} retry={() => void refetch()} />;
   if (!data) return <Loading />;
-  return <ResourceForm key={clan.id} saved={data.data} updatedAt={data.updatedAt} />;
+  return <ResourceForm key={clan.id} saved={data.data} updatedAt={data.updatedAt} reportedBy={data.reportedBy} />;
 }
 
-function ResourceForm({ saved, updatedAt }: { saved: Resources; updatedAt: string | null }) {
+/** A leader filling in for someone else. */
+export function MemberResourcesPage() {
   const clan = useCurrentClan();
+  const { memberId } = useParams();
+  const { data, error, refetch } = useAllResources(clan.id, clan.leads);
+  if (!clan.leads) return <Navigate to={`/c/${clan.id}`} replace />;
+  if (memberId === clan.memberId) return <Navigate to={`/c/${clan.id}/resources`} replace />;
+  if (error && !data) return <Problem message={error.message} retry={() => void refetch()} />;
+  if (!data) return <Loading />;
+  const member = clan.members.find((m) => m.id === memberId);
+  const saved = data.find((r) => r.memberId === memberId);
+  if (!member || !saved) return <Navigate to={`/c/${clan.id}/members`} replace />;
+  return <ResourceForm key={member.id} saved={saved.data} updatedAt={saved.updatedAt} reportedBy={saved.reportedBy} other={member} />;
+}
+
+function ResourceForm({ saved, updatedAt, reportedBy, other }: { saved: Resources; updatedAt: string | null; reportedBy: string | null; other?: { id: string; name: string } }) {
+  const clan = useCurrentClan();
+  const navigate = useNavigate();
   const now = useNow();
   // Timers keep running after a save, so show what is left now.
   const initial = useMemo(() => {
@@ -91,13 +72,17 @@ function ResourceForm({ saved, updatedAt }: { saved: Resources; updatedAt: strin
     setR((prev) => ({ ...prev, [key]: value }));
     setDirty(true);
   };
-  const send = useSend({ done: "Saved. Your leaders can see it now.", onDone: () => setDirty(false) });
-  const save = () => send.mutate({ path: `/clans/${clan.id}/resources/me`, method: "PUT", json: r });
+  const send = useSend({ done: other ? `Saved for ${other.name}.` : "Saved. Your leaders can see it now.", onDone: () => setDirty(false) });
+  const save = () => send.mutate({ path: `/clans/${clan.id}/resources/${other?.id ?? "me"}`, method: "PUT", json: r }, { onSuccess: () => { if (other) void navigate(`/c/${clan.id}/members`); } });
+  const parts = { r, set };
 
   return (
     <>
-      <PageHeader title="My resources">
-        Only you can change these. Leaders use them to plan. You can type numbers the way the game shows them, like 12.5k.
+      <PageHeader
+        title={other ? `${other.name}'s resources` : "My resources"}
+        action={updatedAt && !dirty && <Button type="button" variant="outline" disabled={send.isPending} onClick={save}><Check /> Nothing has changed</Button>}
+      >
+        {other ? "You're filling this in for them, and it's saved with your name." : "Leaders use these to plan."} Leave a box blank if you don't know, and enter 0 for none. You can type numbers the way the game shows them, like 12.5k.
       </PageHeader>
       <form
         className="grid items-start gap-6 lg:grid-cols-[1fr_17rem]"
@@ -107,72 +92,56 @@ function ResourceForm({ saved, updatedAt }: { saved: Resources; updatedAt: strin
         }}
       >
         <div className="min-w-0 space-y-6">
+          <Skills {...parts} />
+          <Eggs {...parts} />
+          <Section title="Hatched pets" note="Count single pets, not rows. Five make one inventory row. They score when merged, on Days 3 and 5." total={totalOf(r.pets)}>
+            <ByRarity label="hatched pets" value={r.pets} onChange={(v) => set("pets", v)} />
+          </Section>
+          <Section title="Mounts" note="Summons and merges score on Days 2 and 4." total={totalOf(r.mounts)}>
+            <div className="mb-6 grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3 [&_label]:min-h-7 [&_label]:items-end">
+              <Stock {...parts} name="winders" label="Clock Winders available" icon="winders" />
+              <Price label="Winders needed for 1 mount summon" hint={`The price now, not what you have. Blank counts as ${COSTS.windersPerMount}.`} max={COSTS.windersPerMount} value={r.windersPerMount} onChange={(v) => set("windersPerMount", v)} />
+              <Bonus {...parts} name="extraMount" />
+            </div>
+            <ByRarity label="mounts" value={r.mounts} onChange={(v) => set("mounts", v)} />
+          </Section>
           <div className="grid gap-6 md:grid-cols-2">
-            {STOCK.map((group) => (
-              <Card key={group.title} className="gap-5">
-                <CardHeader>
-                  <CardTitle>{group.title}</CardTitle>
-                  <CardDescription>{group.note}</CardDescription>
-                </CardHeader>
-                <CardContent className="grid grid-cols-2 gap-x-4 gap-y-5">
-                  {group.fields.map(({ key, label, icon, hint }) => {
-                    const Icon = GROUP_ICON[icon];
-                    return (
-                      <Field key={key} label={label} hint={hint}>
-                        {(id) => (
-                          <div className="relative">
-                            <Icon className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 z-10 size-4 -translate-y-1/2" />
-                            <NumberInput
-                              id={id}
-                              className="pl-9"
-                              value={r[key]}
-                              max={key === "keys" ? 200 : key === "mounts" || key === "pets" || key === "skillUpgrades" ? 999_999 : undefined}
-                              onChange={(v) => set(key, v)}
-                            />
-                          </div>
-                        )}
-                      </Field>
-                    );
-                  })}
-                </CardContent>
-              </Card>
-            ))}
+            <Section title="Hammers and keys" note="Hammers score on Days 1, 3 and 5, keys on 1 and 4.">
+              <div className="grid grid-cols-2 gap-x-4 gap-y-5">
+                <Stock {...parts} name="hammers" label="Hammers" icon="hammers" />
+                <Field label="Dungeon keys" hint="8 free ones a day">{(id) => <NumberInput id={id} max={200} value={r.keys} onChange={(v) => set("keys", v)} />}</Field>
+              </div>
+            </Section>
+            <Section title="Tech and forge" note="Tech scores on Days 2 and 5, the forge on 2 and 4.">
+              <div className="grid grid-cols-2 gap-x-4 gap-y-5">
+                <Stock {...parts} name="vials" label="Tech vials" icon="tech" hint="For your own tech tree" />
+                <Stock {...parts} name="coins" label="Coins" icon="coins" />
+                <Stock {...parts} name="gems" label="Gems for war" icon="gems" hint="Only what you'd spend" />
+              </div>
+            </Section>
           </div>
-
-          <Card className="gap-5">
-            <CardHeader>
-              <CardTitle>Eggs you haven't hatched</CardTitle>
-              <CardDescription>In your bag, not in a hatching slot.</CardDescription>
-            </CardHeader>
-            <CardContent className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 sm:gap-y-4">
-              {RARITIES.map((rarity) => (
-                <label key={rarity} className="flex min-w-0 items-center gap-1.5 sm:gap-3">
-                  <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
-                    <span className={cn("size-2.5 shrink-0 rounded-full", RARITY_DOT[rarity])} />
-                    <span className="truncate">{rarityName(rarity)}</span>
-                  </span>
-                  <div className="w-13 shrink-0 sm:w-16">
-                    <NumberInput className="px-2 sm:px-3" value={r.eggs[rarity]} max={99_999} onChange={(v) => set("eggs", { ...r.eggs, [rarity]: v })} />
-                  </div>
-                </label>
-              ))}
-            </CardContent>
-          </Card>
-
-          <Slots r={r} set={set} />
-          <Progress r={r} set={set} />
-          <PersonalTech r={r} set={set} />
+          <Slots {...parts} />
+          <Progress {...parts} />
+          <PersonalTech {...parts} />
+          <Section title="Clan tech and notes" note="Green vials are for donations. They don't score in the war.">
+            <div className="grid gap-x-4 gap-y-5 sm:grid-cols-[1fr_2fr]">
+              <Stock {...parts} name="greenVials" label="Green vials for clan tech" />
+              <Field label="Notes" hint="Anything leaders should know. Only they can see it.">{(id) => <Textarea id={id} rows={2} maxLength={500} value={r.notes} onChange={(e) => set("notes", e.target.value)} />}</Field>
+            </div>
+          </Section>
         </div>
 
         <aside className="lg:sticky lg:top-9">
           <Card className="gap-4">
             <CardHeader>
               <CardTitle>What it's worth</CardTitle>
-              <CardDescription>War points if you spent it all on that day.</CardDescription>
+              <CardDescription>War points if {other ? "they" : "you"} spent it all on that day.</CardDescription>
             </CardHeader>
             <CardContent><Worth r={r} now={now} /></CardContent>
           </Card>
-          <p className="text-muted-foreground mt-4 hidden px-1 text-sm lg:block">{dirty ? "You have changes to save." : `Saved ${ago(updatedAt, +now)}.`}</p>
+          <p className="text-muted-foreground mt-4 hidden px-1 text-sm lg:block">
+            {dirty ? "You have changes to save." : updatedAt ? `Saved ${ago(updatedAt, +now)}${reportedBy ? ` by ${reportedBy}` : ""}.` : "Nothing saved yet."}
+          </p>
           <Button type="submit" size="lg" className="mt-3 hidden w-full lg:flex" disabled={!dirty || send.isPending}>Save</Button>
         </aside>
 
@@ -182,6 +151,147 @@ function ResourceForm({ saved, updatedAt }: { saved: Resources; updatedAt: strin
         </div>
       </form>
     </>
+  );
+}
+
+function Section({ title, note, total, children }: { title: string; note: string; total?: number | null; children: React.ReactNode }) {
+  return (
+    <Card className="gap-5">
+      <CardHeader>
+        <CardTitle className="flex items-baseline justify-between gap-4">{title}{total != null && <span className="text-muted-foreground text-sm font-normal tabular-nums">{full(total)} in all</span>}</CardTitle>
+        <CardDescription className="text-pretty">{note}</CardDescription>
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
+  );
+}
+
+type StockKey = "hammers" | "tickets" | "winders" | "coins" | "gems" | "vials" | "eggshells" | "greenVials";
+function Stock({ r, set, name, label, icon, hint }: Part & { name: StockKey; label: string; icon?: ResourceGroup; hint?: string }) {
+  const Icon = icon && GROUP_ICON[icon];
+  return (
+    <Field label={label} hint={hint}>
+      {(id) => (
+        <div className="relative">
+          {Icon && <Icon className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 z-10 size-4 -translate-y-1/2" />}
+          <StockInput id={id} className={Icon && "pl-9"} value={r[name]} onChange={(v) => set(name, v)} />
+        </div>
+      )}
+    </Field>
+  );
+}
+const Price = ({ label, hint, max, value, onChange }: { label: string; hint: string; max: number; value: number | null; onChange: (v: number | null) => void }) => (
+  // Nothing is free, so a 0 here means it was left out.
+  <Field label={label} hint={hint}>{(id) => <StockInput id={id} decimals max={max} value={value} onChange={(v) => onChange(v !== null && v < 1 ? null : v)} />}</Field>
+);
+function Bonus({ r, set, name }: Part & { name: PersonalTechKey }) {
+  const { label, max, sign } = PERSONAL_TECH[name];
+  return (
+    <Field label={label} hint={`${sign === "-" ? "Lowers it by up to" : "Up to"} ${max}%`}>
+      {(id) => <NumberInput id={id} decimals max={max} suffix="%" value={r.tech[name]} onChange={(v) => set("tech", { ...r.tech, [name]: v })} />}
+    </Field>
+  );
+}
+
+type Counts = Record<Rarity, number | null>;
+const FIRST = RARITIES.slice(0, 6);
+/** One box a rarity. The top three stay folded away until someone has them. `per` counts in rows. */
+function ByRarity({ label, value, onChange, per = 1 }: { label: string; value: Counts; onChange: (v: Counts) => void; per?: number }) {
+  const [more, setMore] = useState(() => RARITIES.slice(6).some((x) => value[x] !== null));
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-x-3 gap-y-3 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-4">
+        {(more ? RARITIES : FIRST).map((rarity) => {
+          const n = value[rarity];
+          return (
+            <label key={rarity} className="flex min-w-0 items-center gap-1.5 sm:gap-3">
+              <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
+                <span className={cn("size-2.5 shrink-0 rounded-full", RARITY_DOT[rarity])} />
+                <span className="truncate">{rarityName(rarity)}</span>
+              </span>
+              <div className="w-14 shrink-0 sm:w-20">
+                <StockInput
+                  aria-label={`${rarityName(rarity)} ${label}`}
+                  placeholder="–"
+                  className="px-1.5 sm:px-3"
+                  decimals={per > 1}
+                  max={999_999 / per}
+                  value={n === null ? null : n / per}
+                  onChange={(v) => onChange({ ...value, [rarity]: v === null ? null : Math.round(v * per) })}
+                />
+              </div>
+            </label>
+          );
+        })}
+      </div>
+      {!more && <button type="button" className="text-muted-foreground hover:text-foreground text-sm underline-offset-4 hover:underline" onClick={() => setMore(true)}>Add Heroic, Infinite or Eternal</button>}
+    </div>
+  );
+}
+
+function Skills({ r, set }: Part) {
+  const change = (rarity: (typeof SKILL_RARITIES)[number], patch: Partial<Resources["skills"]["common"]>) => set("skills", { ...r.skills, [rarity]: { ...r.skills[rarity], ...patch } });
+  const upgrades = skillUpgrades(r);
+  return (
+    <Section title="Skills" note="Summons and upgrades score on Days 1 and 3.">
+      <div className="mb-6 grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3 [&_label]:min-h-7 [&_label]:items-end">
+        <Stock r={r} set={set} name="tickets" label="Skill tickets available" icon="tickets" />
+        <Price label="Tickets needed for 5 skill summons" hint={`The price now, not what you have. Blank counts as ${COSTS.ticketsPer5Skills}.`} max={COSTS.ticketsPer5Skills} value={r.ticketsPer5} onChange={(v) => set("ticketsPer5", v)} />
+      </div>
+      <div className="grid gap-x-8 gap-y-3 md:grid-cols-2">
+        {[0, 1].map((n) => (
+          <div key={n} className={cn("text-muted-foreground grid-cols-[1fr_5rem_5.5rem] gap-3 text-xs", n === 0 ? "grid" : "hidden md:grid")}><span>Rarity</span><span>You have</span><span>Upgrade cost</span></div>
+        ))}
+        {SKILL_RARITIES.map((rarity) => (
+          <div key={rarity} className="grid grid-cols-[1fr_5rem_5.5rem] items-center gap-3">
+            <span className="flex min-w-0 items-center gap-2 text-sm"><span className={cn("size-2.5 shrink-0 rounded-full", RARITY_DOT[rarity])} /><span className="truncate">{rarityName(rarity)}</span></span>
+            <StockInput aria-label={`${rarityName(rarity)} skills`} placeholder="–" max={999_999} value={r.skills[rarity].count} onChange={(count) => change(rarity, { count })} />
+            <NativeSelect aria-label={`${rarityName(rarity)} skill upgrade cost (copies)`} value={r.skills[rarity].copies ?? ""} onChange={(e) => change(rarity, { copies: Number(e.target.value) || null })}>
+              <option value="">?</option>
+              {SKILL_COPIES.map((n) => <option key={n} value={n}>{n}</option>)}
+            </NativeSelect>
+          </div>
+        ))}
+      </div>
+      <p className="text-muted-foreground mt-4 text-sm text-pretty">
+        Count single skills, not rows. The upgrade cost is the number after the "/". If skills of a rarity differ, pick the highest.{upgrades > 0 && <span className="text-foreground"> That's about {full(upgrades)} {upgrades === 1 ? "upgrade" : "upgrades"}.</span>}
+      </p>
+    </Section>
+  );
+}
+
+const ROWS_KEY = "eggs-in-rows";
+function Eggs({ r, set }: Part) {
+  const [rows, setRows] = useState(() => {
+    try {
+      return localStorage.getItem(ROWS_KEY) === "yes";
+    } catch {
+      return false;
+    }
+  });
+  return (
+    <Section title="Unhatched eggs" note="In your bag, not in a hatching slot. They score when merged or hatched, on Days 3 and 5." total={totalOf(r.eggs)}>
+      <div className="mb-6 grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3 [&_label]:min-h-7 [&_label]:items-end">
+        <Stock r={r} set={set} name="eggshells" label="Eggshells available" icon="eggshells" hint={`${COSTS.shellsPerEgg} an egg`} />
+        <Bonus r={r} set={set} name="extraEgg" />
+      </div>
+      <label className="mb-4 flex items-start gap-3 text-sm">
+        <Checkbox
+          className="mt-0.5"
+          checked={rows}
+          onCheckedChange={(on) => {
+            setRows(on === true);
+            try {
+              localStorage.setItem(ROWS_KEY, on === true ? "yes" : "no");
+            } catch {
+              // Private windows can refuse storage. The choice still holds until the page closes.
+            }
+          }}
+        />
+        <span>Count in rows of 5 <span className="text-muted-foreground block">6 rows and 1 egg is 6.2</span></span>
+      </label>
+      <ByRarity key={rows ? "rows" : "eggs"} label={rows ? "unhatched egg rows" : "unhatched eggs"} per={rows ? 5 : 1} value={r.eggs} onChange={(v) => set("eggs", v)} />
+    </Section>
   );
 }
 
@@ -294,29 +404,22 @@ function Progress({ r, set }: Part) {
   );
 }
 
+/** Extra mounts and eggs are asked for next to what they change. */
+const OWN_TECH = PERSONAL_TECH_KEYS.filter((k) => k !== "extraMount" && k !== "extraEgg");
 function PersonalTech({ r, set }: Part) {
-  const filled = PERSONAL_TECH_KEYS.filter((k) => r.tech[k] > 0).length;
+  const filled = OWN_TECH.filter((k) => r.tech[k] > 0).length;
   return (
     <Collapsible defaultOpen={filled === 0}>
       <Card className="gap-0 py-0">
         <CollapsibleTrigger className="group focus-visible:ring-ring/50 flex w-full items-center justify-between gap-4 rounded-xl px-6 py-5 text-left outline-none focus-visible:ring-[3px]">
           <span className="min-w-0">
             <span className="block leading-tight font-semibold">Bonuses from your tech tree</span>
-            <span className="text-muted-foreground mt-1.5 block text-sm">{filled ? `${filled} of ${PERSONAL_TECH_KEYS.length} filled in.` : "Optional."} Discounts and extra chances make the same stockpile go further.</span>
+            <span className="text-muted-foreground mt-1.5 block text-sm">{filled ? `${filled} of ${OWN_TECH.length} filled in.` : "Optional."} They make the same stockpile go further.</span>
           </span>
           <ChevronDown className="text-muted-foreground size-5 shrink-0 transition-transform group-data-[state=open]:rotate-180" />
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <CardContent className="grid grid-cols-2 gap-x-4 gap-y-5 pb-6 sm:grid-cols-3">
-            {PERSONAL_TECH_KEYS.map((key) => {
-              const { label, max, sign } = PERSONAL_TECH[key];
-              return (
-                <Field key={key} label={label} hint={`${sign === "-" ? "Lowers it by up to" : "Up to"} ${max}%`}>
-                  {(id) => <NumberInput id={id} decimals max={max} suffix="%" value={r.tech[key]} onChange={(v) => set("tech", { ...r.tech, [key]: v })} />}
-                </Field>
-              );
-            })}
-          </CardContent>
+          <CardContent className="grid grid-cols-2 gap-x-4 gap-y-5 pb-6 sm:grid-cols-3">{OWN_TECH.map((key) => <Bonus key={key} r={r} set={set} name={key} />)}</CardContent>
         </CollapsibleContent>
       </Card>
     </Collapsible>

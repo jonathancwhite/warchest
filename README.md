@@ -23,6 +23,7 @@ The server creates and updates its tables when it starts.
 pnpm typecheck
 TEST_DATABASE_URL=postgres://... pnpm test    # empties that database; its name has to contain "test"
 APP=http://localhost:8991 npx tsx test/browser/walk.ts   # the whole site in a browser, with pictures
+APP=https://... npx tsx test/browser/live.ts   # a site that is online, with accounts it deletes again
 ```
 
 ## Where things are
@@ -42,7 +43,7 @@ APP=http://localhost:8991 npx tsx test/browser/walk.ts   # the whole site in a b
 | | Member | Leader | Owner |
 |---|---|---|---|
 | Save own resources, see the war and own orders | yes | yes | yes |
-| See everyone's resources, plan snipes, update scores and clan tech, invite, remove members | | yes | yes |
+| See everyone's resources, fill in for someone, add players who aren't on the site, plan snipes, update scores and clan tech, invite, remove members | | yes | yes |
 | Appoint and remove leaders, rename, hand over or delete the clan | | | yes |
 
 All of it is checked on the server. Someone outside a clan gets "not found" for everything in it.

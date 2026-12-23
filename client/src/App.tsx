@@ -11,7 +11,7 @@ import { ClansPage } from "@/pages/clans";
 import { InvitePage } from "@/pages/invite";
 import { LandingPage } from "@/pages/landing";
 import { MembersPage } from "@/pages/members";
-import { ResourcesPage } from "@/pages/resources";
+import { MemberResourcesPage, ResourcesPage } from "@/pages/resources";
 import { SnipePage } from "@/pages/snipe";
 import { WarPage } from "@/pages/war";
 
@@ -57,6 +57,7 @@ export function App() {
           <Route path="resources" element={<ResourcesPage />} />
           <Route path="snipe" element={<SnipePage />} />
           <Route path="members" element={<MembersPage />} />
+          <Route path="members/:memberId" element={<MemberResourcesPage />} />
           <Route path="clan" element={<ClanPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
