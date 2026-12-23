@@ -3,6 +3,9 @@ import { z } from "zod";
 import {
   addPlayersSchema,
   createClanSchema,
+  gameClanSchema,
+  gameMatchSchema,
+  gamePlayerSchema,
   inviteSchema,
   isLeader,
   joinSchema,
@@ -13,6 +16,9 @@ import {
   updateClanSchema,
   warSchema,
   type ClanDetail,
+  type GameBuild,
+  type GameClanView,
+  type GamePlayerView,
   type Invite,
   type InvitePreview,
   type Me,
@@ -24,6 +30,8 @@ import { hoursBetween, isWarStart } from "../shared/war/calendar.js";
 import { MAX_CLAN_MEMBERS, RESOURCE_DAYS, type ResourceDay } from "../shared/war/data.js";
 import { scoreMember, type ClanTech } from "../shared/war/engine.js";
 import { emptyResources, resourcesSchema } from "../shared/war/resources.js";
+import type { Copy } from "./game/gameStore.js";
+import type { Lookup } from "./game/lookup.js";
 import type { InviteRow, MemberRow, PlanRow, ResourceRow, Store } from "./store.js";
 
 export interface AppUser {
@@ -35,6 +43,8 @@ export interface AppOptions {
   store: Store;
   getUser: (request: Request) => Promise<AppUser | null>;
   now?: () => Date;
+  /** Only there when the site is connected to the game. */
+  lookup?: Lookup;
 }
 type Env = { Variables: { user: AppUser; member: MemberRow } };
 
@@ -82,7 +92,7 @@ const readResources = (row: ResourceRow | null) => {
   return parsed?.success ? parsed.data : emptyResources();
 };
 
-export function createApp({ store, getUser, now = () => new Date() }: AppOptions) {
+export function createApp({ store, getUser, now = () => new Date(), lookup }: AppOptions) {
   const app = new Hono<Env>().basePath("/api");
 
   app.onError((error, c) => {
@@ -185,7 +195,10 @@ export function createApp({ store, getUser, now = () => new Date() }: AppOptions
     const { member } = c.var;
     const [row, members] = await Promise.all([store.clan(member.clanId), store.members(member.clanId)]);
     const detail: ClanDetail = {
-      ...row!,
+      id: row!.id,
+      name: row!.name,
+      tag: row!.tag,
+      tech: row!.tech,
       role: member.role,
       memberId: member.id,
       members: members.map((m) => ({ id: m.id, name: m.name, role: m.role, joinedAt: m.joinedAt.toISOString(), onSite: m.userId !== null })),
@@ -280,6 +293,108 @@ export function createApp({ store, getUser, now = () => new Date() }: AppOptions
     const [members, rows] = await Promise.all([store.members(clanId), store.resources(clanId)]);
     const byMember = new Map(rows.map((row) => [row.memberId, row]));
     return c.json(members.map((m) => toResources(m.id, byMember.get(m.id) ?? null, members)));
+  });
+
+  /* Rosters and builds from the game. Leaders see the clan, everyone sees their own. */
+  const needLookup = () => {
+    if (!lookup) throw new ApiError(404, "Not found");
+    return lookup;
+  };
+  const ages = (copy: Copy) => ({ asOf: copy.data?.asOf ?? null, readAt: copy.fetchedAt.toISOString() });
+  const toBuild = (copy: Copy<"player"> | null | undefined): GameBuild | null => (copy?.data ? { ...copy.data, ...ages(copy) } : null);
+  async function gameClan(clanId: string, refresh = false): Promise<GameClanView> {
+    const off: GameClanView = { on: false, id: null, clan: null, missing: false, updating: false, stuck: false, buildsLeft: 0, players: [], gone: [] };
+    if (!lookup) return off;
+    const [row, members] = await Promise.all([store.clan(clanId), store.members(clanId)]);
+    if (!row?.gameId) return { ...off, on: true };
+    await store.sawGame(clanId);
+    const memberOf = new Map(members.flatMap((m) => (m.gameId ? [[m.gameId, m.id] as const] : [])));
+    // Only builds of people who are in the clan here. The rest stay a name on the roster.
+    const { copy, builds, updating, stuck, buildsLeft } = await lookup.clan(row.gameId, [...memberOf.keys()], { refresh });
+    const roster = copy?.data?.members ?? [];
+    const buildOf = new Map(builds.map((b) => [b.id, b]));
+    const only = <T>(list: T[]) => (list.length === 1 ? list[0]! : null);
+    const alike = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+    return {
+      on: true,
+      id: row.gameId,
+      clan: copy?.data ? { name: copy.data.name, techPercent: copy.data.techPercent, ...ages(copy) } : null,
+      missing: copy !== null && copy.data === null,
+      updating,
+      stuck,
+      buildsLeft,
+      players: roster.map((p) => {
+        const free = memberOf.has(p.id) || roster.filter((x) => alike(x.name, p.name)).length > 1 ? [] : members.filter((m) => !m.gameId && alike(m.name, p.name));
+        const build = buildOf.get(p.id);
+        return { ...p, build: toBuild(build), hidden: build?.data === null, memberId: memberOf.get(p.id) ?? null, sameName: only(free)?.id ?? null };
+      }),
+      gone: copy?.data ? members.filter((m) => m.gameId && !roster.some((p) => p.id === m.gameId)).map((m) => m.id) : [],
+    };
+  }
+  /** Players in the clan nobody here is tied to yet. */
+  async function freePlayers(clanId: string) {
+    const [row, members] = await Promise.all([store.clan(clanId), store.members(clanId)]);
+    const roster = row?.gameId ? await lookup!.roster(row.gameId) : [];
+    return roster.filter((p) => !members.some((m) => m.gameId === p.id)).map(({ id, name }) => ({ id, name }));
+  }
+  async function gamePlayer(member: MemberRow): Promise<GamePlayerView> {
+    const none: GamePlayerView = { on: Boolean(lookup), id: null, build: null, missing: false, updating: false, stuck: false, choices: [] };
+    if (!lookup) return none;
+    if (!member.gameId) return { ...none, choices: await freePlayers(member.clanId) };
+    const { copy, updating, stuck } = await lookup.player(member.gameId);
+    return { ...none, id: member.gameId, build: toBuild(copy), missing: copy !== null && copy.data === null, updating, stuck };
+  }
+  clan.get("/game", async (c) => {
+    needLeader(c);
+    return c.json(await gameClan(c.var.member.clanId));
+  });
+  /** Every new clan costs a read, so one person can only try so many. */
+  const tries = new Map<string, number[]>();
+  const slowDown = (userId: string) => {
+    const recent = (tries.get(userId) ?? []).filter((at) => +now() - at < 3_600_000);
+    if (recent.length >= 10) throw new ApiError(409, "That's a lot of clans. Try again in an hour.");
+    tries.set(userId, [...recent, +now()]);
+  };
+  clan.put("/game", async (c) => {
+    needLeader(c);
+    needLookup();
+    const { id } = await body(c, gameClanSchema);
+    const row = (await store.clan(c.var.member.clanId))!;
+    if (id && row.gameId !== id) slowDown(c.var.user.id);
+    if (row.gameId !== id) await store.linkClan(row.id, id);
+    return c.json({ ok: true });
+  });
+  clan.post("/game/refresh", async (c) => {
+    needLeader(c);
+    needLookup();
+    return c.json(await gameClan(c.var.member.clanId, true));
+  });
+  clan.post("/game/match", async (c) => {
+    needLeader(c);
+    needLookup();
+    const { match, add } = await body(c, gameMatchSchema);
+    const { clanId } = c.var.member;
+    const { players } = await gameClan(clanId);
+    const free = new Map(players.filter((p) => !p.memberId).map((p) => [p.id, p]));
+    for (const { playerId, memberId } of match) if (free.has(playerId) && (await store.linkMember(clanId, memberId, playerId))) free.delete(playerId);
+    const fresh = add.flatMap((id) => (free.has(id) ? [{ gameId: id, name: free.get(id)!.name.trim().slice(0, 30) || "Unnamed" }] : []));
+    if (fresh.length && (await store.addFromGame(clanId, fresh, MAX_CLAN_MEMBERS)) === "full") throw new ApiError(409, `That's more than ${MAX_CLAN_MEMBERS} members. Nobody was added.`);
+    return c.json({ ok: true });
+  });
+  const someone = async (c: Context<Env>) => {
+    const id = c.req.param("id");
+    if (id === "me" || id === c.var.member.id) return c.var.member;
+    needLeader(c);
+    return otherMember(c, id ?? "");
+  };
+  clan.get("/game/members/:id", async (c) => c.json(await gamePlayer(await someone(c))));
+  clan.put("/game/members/:id", async (c) => {
+    const target = await someone(c);
+    needLookup();
+    const { id } = await body(c, gamePlayerSchema);
+    const free = id === null || id === target.gameId || (await freePlayers(target.clanId)).some((p) => p.id === id);
+    if (!free || !(await store.linkMember(target.clanId, target.id, id))) throw new ApiError(409, "Someone else is matched to this player, or they left the clan in the game.");
+    return c.json({ ok: true });
   });
 
   /* Invites */

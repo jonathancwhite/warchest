@@ -1,8 +1,8 @@
 import type pg from "pg";
 import type { ClanRow, InviteRow, MemberRow, PlanRow, ResourceRow, Store, WarRow } from "./store.js";
 
-const CLAN = "id, name, tag, tech";
-const MEMBER = 'id, clan_id AS "clanId", user_id AS "userId", name, role, joined_at AS "joinedAt"';
+const CLAN = 'id, name, tag, tech, game_id AS "gameId"';
+const MEMBER = 'id, clan_id AS "clanId", user_id AS "userId", name, role, joined_at AS "joinedAt", game_id AS "gameId"';
 const INVITE = 'id, clan_id AS "clanId", code, created_at AS "createdAt", expires_at AS "expiresAt", uses';
 
 export function pgStore(pool: pg.Pool): Store {
@@ -43,7 +43,7 @@ export function pgStore(pool: pg.Pool): Store {
     },
     async clansFor(userId) {
       const rows = await all<ClanRow & { role: MemberRow["role"]; members: number }>(
-        `SELECT c.id, c.name, c.tag, c.tech, m.role,
+        `SELECT c.id, c.name, c.tag, c.tech, c.game_id AS "gameId", m.role,
                 (SELECT count(*)::int FROM members x WHERE x.clan_id = c.id) AS members
          FROM members m JOIN clans c ON c.id = m.clan_id WHERE m.user_id = $1 ORDER BY m.joined_at`,
         [userId],
@@ -113,6 +113,34 @@ export function pgStore(pool: pg.Pool): Store {
         await client.query("UPDATE members SET role = 'leader' WHERE id = $1", [fromId]);
         await client.query("UPDATE members SET role = 'owner' WHERE id = $1", [toId]);
         return true;
+      }),
+
+    linkClan: (id, gameId) =>
+      inTransaction(async (client) => {
+        await client.query("UPDATE clans SET game_id = $2, game_seen_at = now() WHERE id = $1", [id, gameId]);
+        if (gameId === null) await client.query("UPDATE members SET game_id = NULL WHERE clan_id = $1", [id]);
+      }),
+    async sawGame(clanId) {
+      await pool.query("UPDATE clans SET game_seen_at = now() WHERE id = $1 AND (game_seen_at IS NULL OR game_seen_at < now() - interval '10 minutes')", [clanId]);
+    },
+    async linkMember(clanId, memberId, gameId) {
+      try {
+        await pool.query("UPDATE members SET game_id = $3 WHERE clan_id = $1 AND id = $2", [clanId, memberId, gameId]);
+        return true;
+      } catch (error) {
+        if ((error as { code?: string }).code === "23505") return false;
+        throw error;
+      }
+    },
+    addFromGame: (clanId, players, max) =>
+      inTransaction(async (client) => {
+        await client.query("SELECT 1 FROM clans WHERE id = $1 FOR UPDATE", [clanId]);
+        const { rows } = await client.query<{ gameId: string | null }>('SELECT game_id AS "gameId" FROM members WHERE clan_id = $1', [clanId]);
+        const tied = new Set(rows.map((row) => row.gameId));
+        const fresh = players.filter((p) => !tied.has(p.gameId));
+        if (rows.length + fresh.length > max) return "full" as const;
+        await client.query("INSERT INTO members (clan_id, name, role, game_id) SELECT $1, n, 'member', g FROM unnest($2::text[], $3::text[]) AS x(n, g)", [clanId, fresh.map((p) => p.name), fresh.map((p) => p.gameId)]);
+        return "ok" as const;
       }),
 
     resources: (clanId) =>

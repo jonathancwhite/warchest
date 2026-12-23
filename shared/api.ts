@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ACTION_KEYS, WAR_DAYS, type ActionKey, type ResourceDay, type WarDay } from "./war/data.js";
+import { ACTION_KEYS, WAR_DAYS, type ActionKey, type ResourceDay, type SkillKey, type WarDay } from "./war/data.js";
 import type { ClanTech } from "./war/engine.js";
 import { RESOURCE_GROUP_KEYS, type ResourceGroup, type Resources } from "./war/resources.js";
 
@@ -68,6 +68,60 @@ export interface War {
   updatedAt: string | null;
 }
 
+/* From forgemaster.pro, when the site is connected to it. Saved copies with their age, never what a member typed. */
+
+/** `asOf` is when the source read it from the game, `readAt` when we copied it. */
+interface Ages {
+  asOf: string | null;
+  readAt: string;
+}
+
+export interface GameBuild extends Ages {
+  name: string;
+  forgeLevel: number | null;
+  /** Equipped skills only. */
+  skills: { key: SkillKey | null; name: string; level: number }[];
+}
+export interface GamePlayerRow {
+  id: string;
+  name: string;
+  role: string | null;
+  power: number | null;
+  /** Only read for players tied to a member here. */
+  build: GameBuild | null;
+  /** The source has nothing on this player, or they hide there. */
+  hidden: boolean;
+  /** The member here who is this player. */
+  memberId: string | null;
+  /** The one member here with the same name, not tied to anyone yet. */
+  sameName: string | null;
+}
+export interface GameClanView {
+  /** False when this site isn't connected to the game. Then nothing about it shows. */
+  on: boolean;
+  id: string | null;
+  /** Null until the first read is in, or when the source has no such clan. */
+  clan: ({ name: string; techPercent: number | null } & Ages) | null;
+  missing: boolean;
+  updating: boolean;
+  /** forgemaster.pro isn't answering, so updates wait. */
+  stuck: boolean;
+  buildsLeft: number;
+  players: GamePlayerRow[];
+  /** Members tied to a player who isn't in the clan in the game any more. */
+  gone: string[];
+}
+export interface GamePlayerView {
+  on: boolean;
+  id: string | null;
+  build: GameBuild | null;
+  missing: boolean;
+  updating: boolean;
+  stuck: boolean;
+  /** Who they could be: players in the clan nobody here is tied to. Empty once they are tied. */
+  choices: { id: string; name: string }[];
+}
+
 /** What one member is asked to do in a snipe. */
 export interface CallUp {
   memberId: string;
@@ -115,6 +169,14 @@ export const warSchema = z.object({
   days: z
     .partialRecord(z.enum(WAR_DAYS.map(String) as [string, ...string[]]), z.object({ ours: score, theirs: score }))
     .default({}),
+});
+const gameKey = z.string().regex(/^[0-9a-f]{16}$/, "That isn't a clan's link from forgemaster.pro");
+/** A clan's page on forgemaster.pro, or just the key at its end. */
+export const gameClanSchema = z.object({ id: z.string().trim().max(300).transform((link) => /^(?:https?:\/\/\S*[#&?]k=)?([0-9a-f]{16})(?:&\S*)?$/i.exec(link)?.[1]?.toLowerCase() ?? link).pipe(gameKey).nullable() });
+export const gamePlayerSchema = z.object({ id: gameKey.nullable() });
+export const gameMatchSchema = z.object({
+  match: z.array(z.object({ playerId: z.string(), memberId: z.string() })).max(50).default([]),
+  add: z.array(z.string()).max(50).default([]),
 });
 export const planSchema = z.object({
   spendAt: z.iso.datetime(),

@@ -230,6 +230,31 @@ await settle(owner);
 check((await owner.getByRole("button", { name: "Manage Finch" }).count()) === 0, "a leader removes a player");
 await owner.getByRole("button", { name: "Tamsin", exact: false }).filter({ visible: true }).first().click();
 check((await owner.getByRole("button", { name: "Remove from clan" }).count()) === 0, "but not the owner");
+await owner.keyboard.press("Escape");
+
+// The game's roster, answered by test/browser/game-service.ts. Skipped when the server runs without it.
+if (await owner.getByText("Your clan in the game").count()) {
+  await owner.getByLabel("Link to your clan on forgemaster.pro").fill("https://example.test/clan.html#k=000000000000c1a5");
+  await owner.getByRole("button", { name: "Look it up" }).click();
+  await owner.getByRole("button", { name: "Match 3 with the same name" }).click({ timeout: 20_000 });
+  await owner.getByText("3 of 5 players are matched").waitFor();
+  await owner.getByRole("button", { name: "Add 2 who aren't here" }).click();
+  await owner.getByText("5 of 5 players are matched").waitFor();
+  await owner.getByText(/Updating/).waitFor({ state: "detached", timeout: 30_000 });
+  await shot(owner, "game-clan-desktop");
+  await owner.getByRole("button", { name: "See the roster" }).click();
+  check((await owner.getByRole("dialog").getByText("Quill").count()) > 0, "a clan's roster comes in by its link, and players are matched");
+  await shot(owner, "game-roster-desktop");
+  await owner.keyboard.press("Escape");
+  await owner.getByRole("link", { name: "My resources" }).first().click();
+  await owner.getByText("Forge level is 28 in the game, and 1 here.").waitFor({ timeout: 20_000 });
+  await shot(owner, "game-build-desktop");
+  await owner.getByRole("button", { name: "Use the game's numbers" }).click();
+  check((await owner.getByLabel("Forge level", { exact: true }).inputValue()) === "28", "the game's numbers go in when asked, not by themselves");
+  await owner.getByText("It matches what's entered here.").waitFor();
+  await owner.getByRole("button", { name: "Save" }).filter({ visible: true }).first().click();
+  await owner.getByText("Saved. Your leaders can see it now.").waitFor();
+}
 
 await browser.close();
 console.log(problems.length ? `\n${problems.length} problem(s):\n${problems.join("\n")}` : "\nAll good");
