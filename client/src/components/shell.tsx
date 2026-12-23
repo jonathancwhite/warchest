@@ -1,14 +1,16 @@
 import { ChevronsUpDown, Crosshair, LogOut, Moon, PackageOpen, Plus, Settings2, Sun, Swords, Users } from "lucide-react";
 import { createContext, useContext, useState } from "react";
-import { Link, NavLink, Outlet, useNavigate, useParams } from "react-router";
+import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from "react-router";
 import { isLeader, type ClanDetail } from "@shared/api";
 import { Loading, Logo, Problem } from "@/components/bits";
+import { Guides } from "@/components/guide";
 import { AskServer } from "@/components/server";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useClan, useMe } from "@/lib/api";
+import { guideFor } from "@/lib/guides";
 import { signOut } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -84,6 +86,7 @@ function ClanMenu({ clan }: { clan: ClanDetail }) {
 
 export function Shell() {
   const { clanId = "" } = useParams();
+  const { pathname } = useLocation();
   const { data: clan, error, refetch } = useClan(clanId);
   if (error && !clan) return <Problem message={error.message} retry={() => void refetch()} />;
   if (!clan) return <Loading />;
@@ -105,6 +108,7 @@ export function Shell() {
                 key={to}
                 to={link(to)}
                 end
+                data-guide={`nav-${to || "war"}`}
                 className={({ isActive }) =>
                   cn(
                     "focus-visible:ring-ring/50 flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium outline-none focus-visible:ring-[3px]",
@@ -119,18 +123,19 @@ export function Shell() {
           <p className="text-muted-foreground mt-auto px-2.5 text-xs text-pretty">Made by fans. Not affiliated with Lessmore or Forge Master. Game pictures belong to Lessmore.</p>
         </aside>
 
-        <header className="bg-background/85 sticky top-0 z-30 flex items-center justify-between gap-2 border-b px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur-md lg:hidden">
+        <header data-guide-bar="top" className="bg-background/85 sticky top-0 z-30 flex items-center justify-between gap-2 border-b px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur-md lg:hidden">
           <ClanMenu clan={clan} />
           <ThemeButton />
         </header>
 
         <main className="mx-auto w-full max-w-6xl min-w-0 px-4 pt-6 pb-28 sm:px-6 lg:px-10 lg:pt-9 lg:pb-16">
           <AskServer key={clan.id} />
-          <Outlet />
+          <Guides key={clan.id} guide={guideFor(pathname.split("/").slice(3).filter(Boolean).join("/"), isLeader(clan.role))} role={clan.role}><Outlet /></Guides>
         </main>
 
         <nav
           aria-label="Clan pages"
+          data-guide-bar="bottom"
           className="bg-background/90 fixed inset-x-0 bottom-0 z-30 flex border-t px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
         >
           {pages.map(({ to, label, short, icon: Icon }) => (
@@ -138,6 +143,7 @@ export function Shell() {
               key={to}
               to={link(to)}
               end
+              data-guide={`nav-${to || "war"}`}
               className={({ isActive }) =>
                 cn("flex min-w-0 flex-1 flex-col items-center gap-1 py-2.5 text-[0.7rem] font-medium", isActive ? "text-primary" : "text-muted-foreground")
               }

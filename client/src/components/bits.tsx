@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import { eggPicture, skillPicture, type Role } from "@shared/api";
 import { SKILLS, type ActionKey, type Rarity, type SkillKey } from "@shared/war/data";
 import type { ResourceGroup } from "@shared/war/resources";
+import { GuideButton } from "@/components/guide";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -88,7 +89,10 @@ export function PageHeader({ title, children, action }: { title: string; childre
   return (
     <header className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
       <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+          <GuideButton />
+        </div>
         {children && <p className="text-muted-foreground mt-1 max-w-prose text-pretty">{children}</p>}
       </div>
       {action}

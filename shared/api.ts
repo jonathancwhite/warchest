@@ -10,7 +10,12 @@ export const isLeader = (role: Role) => role !== "member";
 export interface Me {
   user: { id: string; name: string; email: string } | null;
   clans: { id: string; name: string; tag: string; server: number | null; role: Role; members: number }[];
+  /** Page guides this person has been through. */
+  guides: string[];
 }
+/** One for each page. Leaders see more on some pages, so those have two. */
+export const GUIDE_KEYS = ["war-leader", "war-member", "resources", "fill-in", "snipe", "members-leader", "members-member", "clan-leader", "clan-member"] as const;
+export type GuideKey = (typeof GUIDE_KEYS)[number];
 
 export interface Member {
   id: string;

@@ -44,6 +44,12 @@ export function pgStore(pool: pg.Pool): Store {
     async deleteClan(id) {
       await pool.query("DELETE FROM clans WHERE id = $1", [id]);
     },
+    async guidesSeen(userId) {
+      return (await pool.query<{ guide: string }>("SELECT guide FROM guides_seen WHERE user_id = $1", [userId])).rows.map((r) => r.guide);
+    },
+    async sawGuide(userId, guide) {
+      await pool.query("INSERT INTO guides_seen (user_id, guide) VALUES ($1, $2) ON CONFLICT DO NOTHING", [userId, guide]);
+    },
     async clansFor(userId) {
       const rows = await all<ClanRow & { role: MemberRow["role"]; members: number }>(
         `SELECT c.id, c.name, c.tag, c.server, c.tech, c.game_id AS "gameId", m.role,

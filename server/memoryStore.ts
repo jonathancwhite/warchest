@@ -12,6 +12,7 @@ export function memoryStore(clock: () => Date = () => new Date()): Store & { gam
   const invites = new Map<string, InviteRow>();
   const resources = new Map<string, ResourceRow>();
   const wars = new Map<string, WarRow>();
+  const guides = new Map<string, Set<string>>();
   const plans = new Map<string, PlanRow>();
   const inClan = (clanId: string) =>
     [...members.values()].filter((m) => m.clanId === clanId).sort((a, b) => +a.joinedAt - +b.joinedAt);
@@ -43,6 +44,12 @@ export function memoryStore(clock: () => Date = () => new Date()): Store & { gam
       }
       for (const i of invites.values()) if (i.clanId === clanId) invites.delete(i.id);
       for (const map of [wars, plans]) for (const key of map.keys()) if (key.startsWith(clanId)) map.delete(key);
+    },
+    async guidesSeen(userId) {
+      return [...(guides.get(userId) ?? [])];
+    },
+    async sawGuide(userId, guide) {
+      guides.set(userId, (guides.get(userId) ?? new Set()).add(guide));
     },
     async clansFor(userId) {
       return [...members.values()]

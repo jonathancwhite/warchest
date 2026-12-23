@@ -55,6 +55,8 @@ export interface Store {
   /** Fills in the server where nobody has given one. */
   fillServer(id: string, server: number): Promise<void>;
   deleteClan(id: string): Promise<void>;
+  guidesSeen(userId: string): Promise<string[]>;
+  sawGuide(userId: string, guide: string): Promise<void>;
   clansFor(userId: string): Promise<{ clan: ClanRow; role: Role; members: number }[]>;
 
   members(clanId: string): Promise<MemberRow[]>;

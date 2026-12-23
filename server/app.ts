@@ -7,6 +7,7 @@ import {
   gameMatchSchema,
   gamePlayerSchema,
   inviteSchema,
+  GUIDE_KEYS,
   isLeader,
   joinSchema,
   planSchema,
@@ -119,10 +120,11 @@ export function createApp({ store, getUser, now = () => new Date(), lookup, pict
 
   app.get("/me", async (c) => {
     const user = await getUser(c.req.raw);
-    const clans = user ? await store.clansFor(user.id) : [];
+    const [clans, guides] = user ? await Promise.all([store.clansFor(user.id), store.guidesSeen(user.id)]) : [[], []];
     const me: Me = {
       user,
       clans: clans.map(({ clan, role, members }) => ({ id: clan.id, name: clan.name, tag: clan.tag, server: clan.server, role, members })),
+      guides,
     };
     return c.json(me);
   });
@@ -154,6 +156,13 @@ export function createApp({ store, getUser, now = () => new Date(), lookup, pict
     if (!user) throw new ApiError(401, "Sign in first");
     c.set("user", user);
     await next();
+  });
+
+  app.put("/me/guides/:guide", async (c) => {
+    const guide = GUIDE_KEYS.find((key) => key === c.req.param("guide"));
+    if (!guide) throw new ApiError(404, "Not found");
+    await store.sawGuide(c.var.user.id, guide);
+    return c.json({ ok: true });
   });
 
   app.post("/invites/:code/join", async (c) => {
