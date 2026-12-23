@@ -1,0 +1,114 @@
+import type { ClanRow, InviteRow, MemberRow, PlanRow, ResourceRow, Store, WarRow } from "./store.js";
+
+const id = () => crypto.randomUUID();
+const copy = <T>(value: T): T => structuredClone(value);
+
+/** Keeps everything in memory. For the demo and for quick tests, never for real clans. */
+export function memoryStore(clock: () => Date = () => new Date()): Store {
+  const clans = new Map<string, ClanRow>();
+  const members = new Map<string, MemberRow>();
+  const invites = new Map<string, InviteRow>();
+  const resources = new Map<string, ResourceRow>();
+  const wars = new Map<string, WarRow>();
+  const plans = new Map<string, PlanRow>();
+  const inClan = (clanId: string) =>
+    [...members.values()].filter((m) => m.clanId === clanId).sort((a, b) => +a.joinedAt - +b.joinedAt);
+
+  return {
+    async createClan({ name, tag, userId, playerName }) {
+      const clan: ClanRow = { id: id(), name, tag, tech: { actions: {}, days: {} } };
+      clans.set(clan.id, clan);
+      const m: MemberRow = { id: id(), clanId: clan.id, userId, name: playerName, role: "owner", joinedAt: clock() };
+      members.set(m.id, m);
+      return copy(clan);
+    },
+    async clan(clanId) {
+      return copy(clans.get(clanId) ?? null);
+    },
+    async updateClan(clanId, patch) {
+      const clan = clans.get(clanId);
+      if (clan) Object.assign(clan, copy(patch));
+    },
+    async deleteClan(clanId) {
+      clans.delete(clanId);
+      for (const m of inClan(clanId)) {
+        members.delete(m.id);
+        resources.delete(m.id);
+      }
+      for (const i of invites.values()) if (i.clanId === clanId) invites.delete(i.id);
+      for (const map of [wars, plans]) for (const key of map.keys()) if (key.startsWith(clanId)) map.delete(key);
+    },
+    async clansFor(userId) {
+      return [...members.values()]
+        .filter((m) => m.userId === userId)
+        .map((m) => ({ clan: copy(clans.get(m.clanId)!), role: m.role, members: inClan(m.clanId).length }));
+    },
+    async members(clanId) {
+      return copy(inClan(clanId));
+    },
+    async memberByUser(clanId, userId) {
+      return copy(inClan(clanId).find((m) => m.userId === userId) ?? null);
+    },
+    async join(invite, userId, playerName, max) {
+      const live = invites.get(invite.id);
+      if (!live) return "gone";
+      if (inClan(invite.clanId).length >= max) return "full";
+      const m: MemberRow = { id: id(), clanId: invite.clanId, userId, name: playerName, role: "member", joinedAt: clock() };
+      members.set(m.id, m);
+      live.uses += 1;
+      return "ok";
+    },
+    async updateMember(memberId, patch) {
+      const m = members.get(memberId);
+      if (m) Object.assign(m, patch);
+    },
+    async removeMember(memberId) {
+      members.delete(memberId);
+      resources.delete(memberId);
+    },
+    async transferOwner(_clanId, fromId, toId) {
+      members.get(fromId)!.role = "leader";
+      members.get(toId)!.role = "owner";
+    },
+    async resources(clanId) {
+      return copy(inClan(clanId).flatMap((m) => resources.get(m.id) ?? []));
+    },
+    async resourcesFor(memberId) {
+      return copy(resources.get(memberId) ?? null);
+    },
+    async saveResources(memberId, data) {
+      const updatedAt = clock();
+      resources.set(memberId, { memberId, data: copy(data), updatedAt });
+      return updatedAt;
+    },
+    async invites(clanId) {
+      return copy([...invites.values()].filter((i) => i.clanId === clanId).sort((a, b) => +b.createdAt - +a.createdAt));
+    },
+    async inviteByCode(code) {
+      return copy([...invites.values()].find((i) => i.code === code) ?? null);
+    },
+    async createInvite({ clanId, code, expiresAt }) {
+      const invite: InviteRow = { id: id(), clanId, code, createdAt: clock(), expiresAt, uses: 0 };
+      invites.set(invite.id, invite);
+      return copy(invite);
+    },
+    async deleteInvite(clanId, inviteId) {
+      if (invites.get(inviteId)?.clanId === clanId) invites.delete(inviteId);
+    },
+    async war(clanId, start) {
+      return copy(wars.get(`${clanId}/${start}`) ?? null);
+    },
+    async saveWar(clanId, war) {
+      wars.set(`${clanId}/${war.start}`, { ...copy(war), updatedAt: clock() });
+    },
+    async plans(clanId, start) {
+      return copy([...plans].filter(([key]) => key.startsWith(`${clanId}/${start}/`)).map(([, plan]) => plan).sort((a, b) => a.day - b.day));
+    },
+    async savePlan(clanId, start, plan) {
+      plans.set(`${clanId}/${start}/${plan.day}`, { ...copy(plan), updatedAt: clock() });
+    },
+    async deletePlan(clanId, start, day) {
+      plans.delete(`${clanId}/${start}/${day}`);
+    },
+  };
+}

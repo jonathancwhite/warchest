@@ -1,0 +1,139 @@
+import { z } from "zod";
+import { ACTION_KEYS, WAR_DAYS, type ActionKey, type ResourceDay, type WarDay } from "./war/data.js";
+import type { ClanTech } from "./war/engine.js";
+import { RESOURCE_GROUP_KEYS, type ResourceGroup, type Resources } from "./war/resources.js";
+
+export type Role = "owner" | "leader" | "member";
+export const isLeader = (role: Role) => role !== "member";
+
+export interface Me {
+  user: { id: string; name: string; email: string } | null;
+  clans: { id: string; name: string; tag: string; role: Role; members: number }[];
+}
+
+export interface Member {
+  id: string;
+  name: string;
+  role: Role;
+  joinedAt: string;
+}
+
+export interface ClanDetail {
+  id: string;
+  name: string;
+  tag: string;
+  role: Role;
+  /** The signed-in person's own member id in this clan. */
+  memberId: string;
+  tech: ClanTech;
+  members: Member[];
+}
+
+export interface Saved<T> {
+  data: T;
+  updatedAt: string | null;
+}
+export type MemberResources = Saved<Resources> & { memberId: string };
+
+export interface Invite {
+  id: string;
+  code: string;
+  createdAt: string;
+  expiresAt: string;
+  uses: number;
+}
+export interface InvitePreview {
+  clanId: string;
+  clanName: string;
+  tag: string;
+  members: number;
+  /** Set when the signed-in person is in the clan already. */
+  joined: boolean;
+}
+
+export interface DayScore {
+  ours: number;
+  theirs: number;
+}
+export interface War {
+  start: string;
+  opponent: string;
+  days: Partial<Record<WarDay, DayScore>>;
+  updatedAt: string | null;
+}
+
+/** What one member is asked to do in a snipe. */
+export interface CallUp {
+  memberId: string;
+  total: number;
+  tasks: { task: string; points: number; group: ResourceGroup }[];
+}
+export interface Plan {
+  day: ResourceDay;
+  spendAt: string;
+  cushionPercent: number;
+  theirReserve: number;
+  exclude: ResourceGroup[];
+  note: string;
+  callUps: CallUp[];
+  updatedAt: string;
+}
+
+/* What the server accepts */
+
+const name = (max: number) => z.string().trim().min(1, "Enter a name").max(max);
+const level = z.number().int().min(0).max(200);
+const score = z.number().int().min(0).max(1_000_000_000_000);
+
+export const createClanSchema = z.object({
+  name: name(40),
+  tag: z.string().trim().max(8).default(""),
+  playerName: name(30),
+});
+export const clanTechSchema = z.object({
+  actions: z.partialRecord(z.enum(ACTION_KEYS as [ActionKey, ...ActionKey[]]), level).default({}),
+  days: z.partialRecord(z.enum(WAR_DAYS.map(String) as [string, ...string[]]), level).default({}),
+});
+export const updateClanSchema = z.object({
+  name: name(40).optional(),
+  tag: z.string().trim().max(8).optional(),
+  tech: clanTechSchema.optional(),
+});
+export const joinSchema = z.object({ playerName: name(30) });
+export const renameSchema = z.object({ playerName: name(30) });
+export const roleSchema = z.object({ role: z.enum(["leader", "member"]) });
+export const inviteSchema = z.object({ days: z.number().int().min(1).max(30).default(7) });
+export const warSchema = z.object({
+  opponent: z.string().trim().max(40).default(""),
+  days: z
+    .partialRecord(z.enum(WAR_DAYS.map(String) as [string, ...string[]]), z.object({ ours: score, theirs: score }))
+    .default({}),
+});
+export const planSchema = z.object({
+  spendAt: z.iso.datetime(),
+  cushionPercent: z.number().min(0).max(100).default(5),
+  theirReserve: score.default(0),
+  exclude: z.array(z.enum(RESOURCE_GROUP_KEYS as [ResourceGroup, ...ResourceGroup[]])).default([]),
+  note: z.string().trim().max(500).default(""),
+  memberIds: z.array(z.string()).min(1, "Pick at least one member").max(50),
+});
+export type PlanInput = z.input<typeof planSchema>;
+
+/**
+ * Resources a member is already asked to spend on another day this war.
+ * Snipes that are over don't count, and keys come back every day.
+ */
+export function promisedTo(
+  plans: { day: ResourceDay; spendAt: string | Date; callUps: CallUp[] }[],
+  memberId: string,
+  day: ResourceDay,
+  now: Date,
+): ResourceGroup[] {
+  const groups = plans
+    .filter((plan) => plan.day !== day && new Date(plan.spendAt) > now)
+    .flatMap((plan) => plan.callUps.filter((call) => call.memberId === memberId).flatMap((call) => call.tasks.map((t) => t.group)))
+    .filter((group) => group !== "keys");
+  // Finishing tech on the spot takes gems too.
+  if (groups.includes("tech")) groups.push("gems");
+  return [...new Set(groups)];
+}

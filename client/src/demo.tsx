@@ -1,0 +1,81 @@
+import "./lib/zod-setup";
+import { useState } from "react";
+import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router";
+import { addSampleClan, SAMPLE_PEOPLE, type SampleCall } from "@shared/sample";
+import { createApp } from "../../server/app";
+import { memoryStore } from "../../server/memoryStore";
+import { App } from "./App";
+import { runtime } from "./lib/api";
+import { cn } from "./lib/utils";
+import "./styles.css";
+
+/**
+ * The real pages and the real server rules, with an invented clan kept in this
+ * page's memory. Nothing is saved: closing the page puts everything back.
+ */
+let clock: Date | null = null;
+let current = "leader";
+const server = createApp({
+  store: memoryStore(() => clock ?? new Date()),
+  now: () => clock ?? new Date(),
+  getUser: async (request) => {
+    const id = request.headers.get("x-demo-user") ?? current;
+    const person = SAMPLE_PEOPLE.find((p) => p.user === id);
+    return { id, name: person?.name ?? id, email: "demo" };
+  },
+});
+const call: SampleCall = async (user, method, path, json) => {
+  const response = await server.request(`/api${path}`, {
+    method,
+    headers: { "x-demo-user": user, ...(json !== undefined && { "content-type": "application/json" }) },
+    body: json === undefined ? undefined : JSON.stringify(json),
+  });
+  if (!response.ok) throw new Error(`${method} ${path}: ${response.status}`);
+  return response.json();
+};
+runtime.demo = true;
+runtime.request = async (path, init) => server.request(`/api${path}`, init);
+
+const VIEWS = [
+  { user: "owner", label: "Owner" },
+  { user: "leader", label: "Leader" },
+  { user: "member", label: "Member" },
+];
+
+function Demo({ clanId }: { clanId: string }) {
+  const [user, setUser] = useState(current);
+  return (
+    <div className="[--banner:2.75rem]">
+      <div className="bg-primary text-primary-foreground z-40 flex flex-wrap lg:sticky lg:top-0 lg:h-11 items-center justify-center gap-x-4 gap-y-2 px-4 py-2 text-sm">
+        <span>Demo with an invented clan. Nothing is saved.</span>
+        <span className="flex items-center gap-1" role="radiogroup" aria-label="See it as">
+          <span className="mr-1 font-medium">See it as</span>
+          {VIEWS.map((v) => (
+            <button
+              key={v.user}
+              type="button"
+              role="radio"
+              aria-checked={v.user === user}
+              className={cn("rounded-full px-3 py-1 font-medium", v.user === user ? "bg-primary-foreground text-primary" : "hover:bg-primary-foreground/15")}
+              onClick={() => {
+                current = v.user;
+                setUser(v.user);
+              }}
+            >
+              {v.label}
+            </button>
+          ))}
+        </span>
+      </div>
+      {/* A new person starts from the first page with nothing carried over. */}
+      <MemoryRouter key={user} initialEntries={[`/c/${clanId}`]}>
+        <App />
+      </MemoryRouter>
+    </div>
+  );
+}
+
+const clanId = await addSampleClan(call, new Date(), (at) => (clock = at));
+clock = null;
+createRoot(document.getElementById("root")!).render(<Demo clanId={clanId} />);

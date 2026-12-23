@@ -1,0 +1,72 @@
+import type { CallUp, DayScore, Plan, Role } from "../shared/api.js";
+import type { ResourceDay, WarDay } from "../shared/war/data.js";
+import type { ClanTech } from "../shared/war/engine.js";
+
+export interface ClanRow {
+  id: string;
+  name: string;
+  tag: string;
+  tech: ClanTech;
+}
+export interface MemberRow {
+  id: string;
+  clanId: string;
+  userId: string;
+  name: string;
+  role: Role;
+  joinedAt: Date;
+}
+export interface InviteRow {
+  id: string;
+  clanId: string;
+  code: string;
+  createdAt: Date;
+  expiresAt: Date;
+  uses: number;
+}
+export interface ResourceRow {
+  memberId: string;
+  data: unknown;
+  updatedAt: Date;
+}
+export interface WarRow {
+  start: string;
+  opponent: string;
+  days: Partial<Record<WarDay, DayScore>>;
+  updatedAt: Date;
+}
+export type PlanRow = Omit<Plan, "spendAt" | "updatedAt"> & { spendAt: Date; updatedAt: Date; callUps: CallUp[] };
+
+/** Everything the app keeps. Postgres in production, plain memory in the demo and in quick tests. */
+export interface Store {
+  createClan(input: { name: string; tag: string; userId: string; playerName: string }): Promise<ClanRow>;
+  clan(id: string): Promise<ClanRow | null>;
+  updateClan(id: string, patch: Partial<Omit<ClanRow, "id">>): Promise<void>;
+  deleteClan(id: string): Promise<void>;
+  clansFor(userId: string): Promise<{ clan: ClanRow; role: Role; members: number }[]>;
+
+  members(clanId: string): Promise<MemberRow[]>;
+  memberByUser(clanId: string, userId: string): Promise<MemberRow | null>;
+  /** Uses the invite and adds the member in one step. Fails when the clan is full or the invite is gone. */
+  join(invite: InviteRow, userId: string, playerName: string, max: number): Promise<"ok" | "full" | "gone">;
+  updateMember(id: string, patch: { name?: string; role?: Role }): Promise<void>;
+  removeMember(id: string): Promise<void>;
+  /** The old owner becomes a leader. */
+  transferOwner(clanId: string, fromId: string, toId: string): Promise<void>;
+
+  resources(clanId: string): Promise<ResourceRow[]>;
+  resourcesFor(memberId: string): Promise<ResourceRow | null>;
+  saveResources(memberId: string, data: unknown): Promise<Date>;
+
+  invites(clanId: string): Promise<InviteRow[]>;
+  inviteByCode(code: string): Promise<InviteRow | null>;
+  createInvite(input: { clanId: string; code: string; createdBy: string; expiresAt: Date }): Promise<InviteRow>;
+  deleteInvite(clanId: string, id: string): Promise<void>;
+
+  war(clanId: string, start: string): Promise<WarRow | null>;
+  saveWar(clanId: string, war: Omit<WarRow, "updatedAt">): Promise<void>;
+
+  plans(clanId: string, start: string): Promise<PlanRow[]>;
+  savePlan(clanId: string, start: string, plan: Omit<PlanRow, "updatedAt">, by: string): Promise<void>;
+  deletePlan(clanId: string, start: string, day: ResourceDay): Promise<void>;
+}

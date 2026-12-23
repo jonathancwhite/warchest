@@ -1,0 +1,44 @@
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { migrate } from "../server/migrate.js";
+import { createSite } from "../server/site.js";
+
+const url = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!url)("sign-in", () => {
+  const ORIGIN = "http://localhost:5180";
+  let pool: pg.Pool;
+  let site: ReturnType<typeof createSite>;
+  beforeAll(async () => {
+    pool = new pg.Pool({ connectionString: url });
+    await migrate(pool);
+    await pool.query(`DELETE FROM "user" WHERE email = 'nora@example.com'`);
+    site = createSite(pool);
+  });
+  afterAll(() => pool.end());
+
+  const post = (path: string, json: unknown, cookie = "", origin = ORIGIN) =>
+    site.request(ORIGIN + path, { method: "POST", headers: { "content-type": "application/json", origin, cookie }, body: JSON.stringify(json) });
+
+  it("signs up, keeps the session in a cookie the page can't read, and signs in again", async () => {
+    const signUp = await post("/api/auth/sign-up/email", { name: "Nora", email: "nora@example.com", password: "correct horse battery" });
+    expect(signUp.status).toBe(200);
+    const setCookie = signUp.headers.get("set-cookie") ?? "";
+    expect(setCookie).toMatch(/HttpOnly/i);
+    expect(setCookie).toMatch(/SameSite=Lax/i);
+    const cookie = setCookie.split(";")[0];
+    const me = await site.request(`${ORIGIN}/api/me`, { headers: { cookie } });
+    expect(await me.json()).toMatchObject({ user: { name: "Nora", email: "nora@example.com" }, clans: [] });
+    expect((await post("/api/clans", { name: "Night Shift", playerName: "Nora" }, cookie)).status).toBe(201);
+
+    expect((await post("/api/auth/sign-in/email", { email: "nora@example.com", password: "wrong password" })).status).toBe(401);
+    expect((await post("/api/auth/sign-in/email", { email: "nora@example.com", password: "correct horse battery" })).status).toBe(200);
+    const { rows } = await pool.query('SELECT password FROM account a JOIN "user" u ON u.id = a."userId" WHERE u.email = $1', ["nora@example.com"]);
+    expect(rows[0].password).not.toContain("correct horse");
+  });
+  it("sends security headers", async () => {
+    const response = await site.request(`${ORIGIN}/api/health`);
+    expect(response.headers.get("content-security-policy")).toContain("default-src 'self'");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+});

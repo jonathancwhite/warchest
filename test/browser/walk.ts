@@ -1,0 +1,162 @@
+/**
+ * Walks through the real site in a browser: sign up, start a clan, invite,
+ * join, save resources, appoint a leader, plan and call a snipe. Takes pictures.
+ *
+ *   APP=http://localhost:8991 OUT=/tmp/shots npx tsx test/browser/walk.ts
+ */
+import { mkdirSync } from "node:fs";
+import chromium from "@sparticuz/chromium";
+import { chromium as browserType, type Page } from "playwright-core";
+import { addSampleClan, SAMPLE_PEOPLE } from "../../shared/sample.js";
+
+const APP = process.env.APP ?? "http://localhost:8991";
+const OUT = process.env.OUT ?? "/tmp/shots";
+mkdirSync(OUT, { recursive: true });
+const run = Date.now().toString(36);
+const problems: string[] = [];
+const check = (ok: boolean, what: string) => {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) problems.push(what);
+};
+
+const browser = await browserType.launch({
+  executablePath: await chromium.executablePath(),
+  args: chromium.args.filter((a) => a !== "--single-process"),
+  headless: true,
+});
+const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: "America/Chicago" };
+const DESKTOP = { viewport: { width: 1360, height: 860 }, timezoneId: "America/Chicago" };
+
+async function open(options: object) {
+  const context = await browser.newContext(options);
+  const page = await context.newPage();
+  page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
+  page.on("console", (m) => m.type() === "error" && !/status of 40\d/.test(m.text()) && problems.push(`console: ${m.text()}`));
+  return page;
+}
+const settle = (page: Page) => page.waitForLoadState("networkidle").then(() => page.waitForTimeout(350));
+async function shot(page: Page, name: string, fullPage = false) {
+  await settle(page);
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  check(wide <= 0, `${name} fits the screen${wide > 0 ? ` (${wide}px too wide)` : ""}`);
+  await page.screenshot({ path: `${OUT}/${name}.png`, fullPage });
+}
+async function signUp(page: Page, name: string) {
+  await page.getByLabel("Your name in the game").fill(name);
+  await page.getByLabel("Email").fill(`${name.toLowerCase()}-${run}@example.com`);
+  await page.getByLabel("Password").fill("a long enough password");
+  await page.getByRole("button", { name: "Create account" }).click();
+}
+
+/* The first run, by hand */
+const owner = await open(DESKTOP);
+await owner.goto(APP);
+await shot(owner, "landing-desktop");
+await owner.getByRole("link", { name: "Start your clan" }).click();
+await shot(owner, "sign-up-desktop");
+await signUp(owner, "Brannock");
+await owner.getByLabel("Clan name").fill("First Light");
+await shot(owner, "start-clan-desktop");
+await owner.getByRole("button", { name: "Start clan" }).click();
+await owner.getByRole("heading", { name: "This week's war" }).waitFor();
+check(true, "a new account can start a clan");
+await owner.getByRole("link", { name: "Members" }).first().click();
+await owner.getByRole("button", { name: "Invite members" }).click();
+await owner.getByRole("button", { name: /invite link/ }).click();
+const link = await owner.getByLabel("Invite link").inputValue();
+check(link.startsWith(`${APP}/join/`), "an invite link is made");
+
+const member = await open(PHONE);
+await member.goto(link);
+await shot(member, "invite-phone");
+await member.getByRole("link", { name: "Create an account to join" }).click();
+await signUp(member, "Tamsin");
+await member.getByRole("button", { name: "Join clan" }).click();
+await member.getByRole("heading", { name: "My resources" }).waitFor();
+check(true, "the invite brings a new person straight into the clan");
+await member.getByLabel("Winders").fill("12.5k");
+await member.getByLabel("Eggshells").fill("3,200");
+await member.getByRole("button", { name: "Save" }).last().click();
+await member.getByText("Saved. Your leaders can see it now.").waitFor();
+await member.reload();
+await settle(member);
+check((await member.getByLabel("Winders").inputValue()) === "12,500", "numbers typed as 12.5k are saved as 12,500");
+const clanUrl = member.url().replace("/resources", "");
+await member.goto(`${clanUrl}/snipe`);
+await settle(member);
+check(!member.url().endsWith("/snipe"), "a plain member can't open Snipe planning");
+check((await member.getByRole("link", { name: "Snipe" }).count()) === 0, "and doesn't see it in the menu");
+
+await owner.reload();
+await settle(owner);
+await owner.getByRole("button", { name: "Manage Tamsin" }).last().click();
+await owner.getByRole("menuitem", { name: "Make a leader" }).click();
+await owner.getByText("Tamsin is a leader now").waitFor();
+await member.reload();
+await settle(member);
+check((await member.getByRole("link", { name: "Snipe" }).count()) > 0, "after the owner appoints them, Snipe planning opens");
+
+/* A full clan, for the pictures */
+const cookies = new Map<string, string>();
+for (const { user, name } of SAMPLE_PEOPLE) {
+  const response = await fetch(`${APP}/api/auth/sign-up/email`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: APP },
+    body: JSON.stringify({ name, email: `${user}-${run}@sample.example`, password: "a long enough password" }),
+  });
+  cookies.set(user, response.headers.get("set-cookie")!.split(";")[0]);
+}
+const clanId = await addSampleClan(async (user, method, path, json) => {
+  const response = await fetch(`${APP}/api${path}`, {
+    method,
+    headers: { cookie: cookies.get(user)!, origin: APP, ...(json !== undefined && { "content-type": "application/json" }) },
+    body: json === undefined ? undefined : JSON.stringify(json),
+  });
+  if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
+  return response.json();
+}, new Date());
+
+async function as(user: string, options: object) {
+  const page = await open(options);
+  const [name, ...value] = cookies.get(user)!.split("=");
+  await page.context().addCookies([{ name, value: value.join("="), url: APP }]);
+  return page;
+}
+for (const [size, options] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
+  const leader = await as("leader", options);
+  for (const [path, name] of [["", "war"], ["/resources", "resources"], ["/snipe", "snipe"], ["/members", "members"], ["/clan", "clan"]]) {
+    await leader.goto(`${APP}/c/${clanId}${path}`);
+    await shot(leader, `${name}-${size}`);
+    await leader.screenshot({ path: `${OUT}/${name}-${size}-full.png`, fullPage: true });
+  }
+  const plain = await as("member", options);
+  await plain.goto(`${APP}/c/${clanId}`);
+  await shot(plain, `member-war-${size}`, true);
+  await plain.goto(`${APP}/c/${clanId}/members`);
+  await shot(plain, `member-members-${size}`);
+  check((await plain.getByText("Winders").count()) === 0, `a member sees no one's resources (${size})`);
+}
+
+/* Plan and call a snipe */
+const leader = await as("leader", DESKTOP);
+await leader.goto(`${APP}/c/${clanId}/snipe`);
+await leader.getByRole("heading", { name: "Yes, you can take this day" }).waitFor();
+await leader.getByLabel("They might add").fill("50m");
+await leader.getByRole("heading", { name: "Not enough yet" }).waitFor();
+check(true, "a big enough rival turns the answer to no");
+await shot(leader, "snipe-short-desktop");
+await leader.getByLabel("They might add").fill("300k");
+await leader.getByRole("button", { name: "Call this snipe" }).click();
+await leader.getByText("Snipe called.").waitFor();
+const chosen = await leader.getByRole("checkbox", { checked: true }).first().getAttribute("aria-label");
+check(Boolean(chosen), `the snipe is called, starting with ${chosen}`);
+await leader.locator("html").evaluate((el) => el.classList.remove("dark"));
+await leader.waitForTimeout(4_500);
+await shot(leader, "snipe-light-desktop", true);
+await leader.goto(`${APP}/c/${clanId}`);
+await leader.locator("html").evaluate((el) => el.classList.remove("dark"));
+await shot(leader, "war-light-desktop", true);
+
+await browser.close();
+console.log(problems.length ? `\n${problems.length} problem(s):\n${problems.join("\n")}` : "\nAll good");
+process.exit(problems.length ? 1 : 0);

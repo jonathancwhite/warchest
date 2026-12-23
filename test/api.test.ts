@@ -1,0 +1,222 @@
+import pg from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createApp, type AppUser } from "../server/app.js";
+import { memoryStore } from "../server/memoryStore.js";
+import { migrate } from "../server/migrate.js";
+import { pgStore } from "../server/pgStore.js";
+import type { Store } from "../server/store.js";
+import type { ClanDetail, Invite, MemberResources, Plan } from "../shared/api.js";
+
+const url = process.env.TEST_DATABASE_URL;
+const NOW = new Date("2026-12-23T18:00:00Z");
+const WAR = "2026-12-22";
+const people = ["olivia", "liam", "maya", "stranger", ...Array.from({ length: 50 }, (_, i) => `extra${i}`)];
+
+const backends: [string, () => Promise<Store>][] = [["memory", async () => memoryStore()]];
+let pool: pg.Pool | undefined;
+if (url) {
+  backends.push([
+    "postgres",
+    async () => {
+      await pool!.query('TRUNCATE clans, members, resources, invites, wars, plans, "user" CASCADE');
+      await pool!.query(
+        `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+         SELECT n, n, n || '@example.com', false, now(), now() FROM unnest($1::text[]) n`,
+        [people],
+      );
+      return pgStore(pool!);
+    },
+  ]);
+}
+beforeAll(async () => {
+  if (!url) return;
+  if (!/test/.test(new URL(url).pathname)) throw new Error("TEST_DATABASE_URL has to name a test database: the tests empty it");
+  pool = new pg.Pool({ connectionString: url });
+  await migrate(pool);
+});
+afterAll(() => pool?.end());
+
+describe.each(backends)("%s", (_name, makeStore) => {
+  let app: ReturnType<typeof createApp>;
+  let now: Date;
+  beforeEach(async () => {
+    now = NOW;
+    app = createApp({
+      store: await makeStore(),
+      now: () => now,
+      getUser: async (request): Promise<AppUser | null> => {
+        const id = request.headers.get("x-user");
+        return id ? { id, name: id, email: `${id}@example.com` } : null;
+      },
+    });
+  });
+
+  async function call<T = Record<string, unknown>>(user: string | null, method: string, path: string, json?: unknown) {
+    const response = await app.request(`/api${path}`, {
+      method,
+      headers: { ...(user && { "x-user": user }), ...(json !== undefined && { "content-type": "application/json" }) },
+      body: json === undefined ? undefined : JSON.stringify(json),
+    });
+    return { status: response.status, body: (await response.json()) as T };
+  }
+  const status = async (...args: Parameters<typeof call>) => (await call(...args)).status;
+
+  /** Olivia owns, Liam leads, Maya is a member. */
+  async function setUp() {
+    const { body } = await call<{ id: string }>("olivia", "POST", "/clans", { name: "Iron Oath", tag: "OATH", playerName: "Olivia" });
+    const clan = `/clans/${body.id}`;
+    const invite = (await call<Invite>("olivia", "POST", `${clan}/invites`, {})).body;
+    for (const who of ["liam", "maya"]) expect(await status(who, "POST", `/invites/${invite.code}/join`, { playerName: who })).toBe(200);
+    const detail = (await call<ClanDetail>("olivia", "GET", clan)).body;
+    const id = (name: string) => detail.members.find((m) => m.name === name)!.id;
+    expect(await status("olivia", "PATCH", `${clan}/members/${id("liam")}`, { role: "leader" })).toBe(200);
+    return { clan, invite, id };
+  }
+
+  it("needs a sign-in for everything but the invite page", async () => {
+    const { clan, invite } = await setUp();
+    expect(await status(null, "GET", clan)).toBe(401);
+    expect(await status(null, "POST", "/clans", { name: "x", playerName: "x" })).toBe(401);
+    expect(await call(null, "GET", `/invites/${invite.code}`)).toMatchObject({ status: 200, body: { clanName: "Iron Oath", members: 3, joined: false } });
+    expect((await call(null, "GET", "/me")).body).toEqual({ user: null, clans: [] });
+  });
+
+  it("hides a clan from everyone outside it, on every address", async () => {
+    const { clan, id } = await setUp();
+    const addresses: [string, string, unknown?][] = [
+      ["GET", ""], ["PATCH", "", { name: "Mine" }], ["DELETE", ""], ["GET", "/resources"], ["GET", "/resources/me"], ["PUT", "/resources/me", {}],
+      ["GET", "/invites"], ["POST", "/invites", {}], ["GET", `/wars/${WAR}`], ["PUT", `/wars/${WAR}`, {}], ["GET", `/wars/${WAR}/plans`],
+      ["DELETE", `/wars/${WAR}/plans/2`], ["PATCH", `/members/${id("maya")}`, { role: "leader" }], ["DELETE", `/members/${id("maya")}`],
+      ["POST", `/members/${id("maya")}/owner`], ["POST", "/leave"], ["PATCH", "/me", { playerName: "x" }],
+    ];
+    for (const [method, path, json] of addresses) expect([path, await status("stranger", method, clan + path, json)]).toEqual([path, 404]);
+    expect(await status("stranger", "GET", "/clans/not-a-real-id")).toBe(404);
+  });
+
+  it("keeps leaders' work away from plain members", async () => {
+    const { clan, id } = await setUp();
+    const addresses: [string, string, unknown?][] = [
+      ["GET", "/resources"], ["GET", "/invites"], ["POST", "/invites", {}], ["PATCH", "", { tech: {} }], ["PUT", `/wars/${WAR}`, {}],
+      ["PUT", `/wars/${WAR}/plans/2`, { spendAt: NOW.toISOString(), memberIds: [id("maya")] }], ["DELETE", `/wars/${WAR}/plans/2`],
+      ["DELETE", `/members/${id("liam")}`], ["PATCH", `/members/${id("liam")}`, { role: "member" }], ["DELETE", ""],
+    ];
+    for (const [method, path, json] of addresses) expect([method + path, await status("maya", method, clan + path, json)]).toEqual([method + path, 403]);
+  });
+
+  it("lets only the owner appoint leaders, hand over or delete the clan", async () => {
+    const { clan, id } = await setUp();
+    expect(await status("liam", "PATCH", `${clan}/members/${id("maya")}`, { role: "leader" })).toBe(403);
+    expect(await status("liam", "DELETE", `${clan}/members/${id("Olivia")}`)).toBe(403);
+    expect(await status("liam", "POST", `${clan}/members/${id("liam")}/owner`)).toBe(403);
+    expect(await status("liam", "DELETE", clan)).toBe(403);
+    expect(await status("liam", "PATCH", clan, { name: "Liam's" })).toBe(403);
+    expect(await status("olivia", "PATCH", `${clan}/members/${id("maya")}`, { role: "owner" })).toBe(400);
+    expect(await status("olivia", "PATCH", `${clan}/members/${id("Olivia")}`, { role: "member" })).toBe(400);
+
+    expect(await status("olivia", "POST", `${clan}/leave`)).toBe(409);
+    expect(await status("olivia", "POST", `${clan}/members/${id("maya")}/owner`)).toBe(200);
+    expect((await call("maya", "GET", clan)).body).toMatchObject({ role: "owner" });
+    expect((await call("olivia", "GET", clan)).body).toMatchObject({ role: "leader" });
+    expect(await status("olivia", "POST", `${clan}/leave`)).toBe(200);
+    expect(await status("olivia", "GET", clan)).toBe(404);
+  });
+
+  it("lets leaders remove plain members only", async () => {
+    const { clan, id } = await setUp();
+    expect(await status("liam", "DELETE", `${clan}/members/${id("maya")}`)).toBe(200);
+    expect(await status("maya", "GET", clan)).toBe(404);
+  });
+
+  it("saves a member's own numbers and shows them to leaders", async () => {
+    const { clan, id } = await setUp();
+    expect(await status("maya", "PUT", `${clan}/resources/me`, { winders: 2_500, eggs: { mythic: 2 }, slots: [{ rarity: "epic", hoursLeft: 1.5 }] })).toBe(200);
+    expect((await call("maya", "GET", `${clan}/resources/me`)).body).toMatchObject({ data: { winders: 2_500, eggs: { mythic: 2, common: 0 }, keys: 8 } });
+    for (const leader of ["olivia", "liam"]) {
+      const { body } = await call<MemberResources[]>(leader, "GET", `${clan}/resources`);
+      expect(body).toHaveLength(3);
+      expect(body.find((r) => r.memberId === id("maya"))?.data.winders).toBe(2_500);
+      expect(body.find((r) => r.memberId === id("liam"))?.updatedAt).toBeNull();
+    }
+  });
+
+  it("refuses numbers that make no sense", async () => {
+    const { clan } = await setUp();
+    for (const bad of [{ winders: -1 }, { winders: 1.5 }, { winders: "9" }, { forgeLevel: 51 }, { tech: { mountCost: 31 } }, { slotCount: 2, slots: Array(3).fill({ rarity: "epic", hoursLeft: 0 }) }])
+      expect(await status("maya", "PUT", `${clan}/resources/me`, bad)).toBe(400);
+  });
+
+  it("closes an invite when it expires or is turned off", async () => {
+    const { clan, invite } = await setUp();
+    const second = (await call<Invite>("liam", "POST", `${clan}/invites`, { days: 1 })).body;
+    expect(await status("liam", "DELETE", `${clan}/invites/${second.id}`)).toBe(200);
+    expect(await status("stranger", "POST", `/invites/${second.code}/join`, { playerName: "S" })).toBe(404);
+    now = new Date(NOW.getTime() + 8 * 86_400_000);
+    expect(await status("stranger", "GET", `/invites/${invite.code}`)).toBe(404);
+    expect(await status("stranger", "POST", `/invites/${invite.code}/join`, { playerName: "S" })).toBe(404);
+  });
+
+  it("can't turn off another clan's invite", async () => {
+    const { invite } = await setUp();
+    const other = (await call<{ id: string }>("stranger", "POST", "/clans", { name: "Others", playerName: "S" })).body;
+    await call("stranger", "DELETE", `/clans/${other.id}/invites/${invite.id}`);
+    expect(await status(null, "GET", `/invites/${invite.code}`)).toBe(200);
+  });
+
+  it("stops at 50 members, and joining twice changes nothing", async () => {
+    const { clan, invite } = await setUp();
+    expect(await status("maya", "POST", `/invites/${invite.code}/join`, { playerName: "Again" })).toBe(200);
+    const results = await Promise.all(Array.from({ length: 50 }, (_, i) => status(`extra${i}`, "POST", `/invites/${invite.code}/join`, { playerName: `E${i}` })));
+    expect(results.filter((s) => s === 200)).toHaveLength(47);
+    expect(results.filter((s) => s === 409)).toHaveLength(3);
+    expect((await call<ClanDetail>("olivia", "GET", clan)).body.members).toHaveLength(50);
+  });
+
+  it("keeps the war's scores, for leaders to write and all to read", async () => {
+    const { clan } = await setUp();
+    expect(await status("liam", "PUT", `${clan}/wars/${WAR}`, { opponent: "Ashfall", days: { 2: { ours: 5, theirs: 9 } } })).toBe(200);
+    expect((await call("maya", "GET", `${clan}/wars/${WAR}`)).body).toMatchObject({ start: WAR, opponent: "Ashfall", days: { 2: { ours: 5, theirs: 9 } } });
+    expect(await status("liam", "PUT", `${clan}/wars/2026-12-23`, {})).toBe(400);
+  });
+
+  it("works out call-ups on the server, and shows a member only their own", async () => {
+    const { clan, id } = await setUp();
+    await call("maya", "PUT", `${clan}/resources/me`, { winders: 500, mounts: 5, keys: 0 });
+    await call("liam", "PUT", `${clan}/resources/me`, { winders: 100, keys: 0 });
+    const spendAt = new Date("2026-12-23T23:30:00Z").toISOString();
+    expect(await status("liam", "PUT", `${clan}/wars/${WAR}/plans/2`, { spendAt, theirReserve: 7, memberIds: [id("maya"), id("liam")], note: "Quiet until 5:30" })).toBe(200);
+
+    const full = (await call<Plan[]>("olivia", "GET", `${clan}/wars/${WAR}/plans`)).body;
+    expect(full[0].callUps.map((c) => c.total).sort((a, b) => a - b)).toEqual([2 * 1_200, 10 * 1_200 + 5 * 600]);
+    expect(full[0].theirReserve).toBe(7);
+
+    const mine = (await call<Plan[]>("maya", "GET", `${clan}/wars/${WAR}/plans`)).body;
+    expect(mine[0].callUps.map((c) => c.memberId)).toEqual([id("maya")]);
+    expect(mine[0]).toMatchObject({ note: "Quiet until 5:30", theirReserve: 0 });
+    expect((await call<Plan[]>("olivia", "GET", `${clan}/wars/2026-12-15/plans`)).body).toEqual([]);
+
+    // The same winders can't be promised to Day 4 as well.
+    const day4 = new Date("2026-12-25T23:30:00Z").toISOString();
+    await call("liam", "PUT", `${clan}/wars/${WAR}/plans/4`, { spendAt: day4, memberIds: [id("maya")] });
+    const both = (await call<Plan[]>("olivia", "GET", `${clan}/wars/${WAR}/plans`)).body;
+    expect(both.find((p) => p.day === 4)?.callUps[0].total).toBe(0);
+
+    expect(await status("liam", "DELETE", `${clan}/wars/${WAR}/plans/2`)).toBe(200);
+    expect(await status("liam", "PUT", `${clan}/wars/${WAR}/plans/6`, { spendAt, memberIds: [id("maya")] })).toBe(400);
+    expect(await status("liam", "PUT", `${clan}/wars/${WAR}/plans/2`, { spendAt, memberIds: [crypto.randomUUID()] })).toBe(400);
+  });
+
+  it("applies the clan's tech to call-ups", async () => {
+    const { clan, id } = await setUp();
+    expect(await status("liam", "PATCH", clan, { tech: { actions: { mountMerge: 10 }, days: { 2: 10 } } })).toBe(200);
+    await call("maya", "PUT", `${clan}/resources/me`, { mounts: 10, keys: 0 });
+    await call("liam", "PUT", `${clan}/wars/${WAR}/plans/2`, { spendAt: "2026-12-23T23:30:00Z", memberIds: [id("maya")] });
+    expect((await call<Plan[]>("liam", "GET", `${clan}/wars/${WAR}/plans`)).body[0].callUps[0].total).toBe(10_800);
+  });
+
+  it("deletes a clan with everything in it", async () => {
+    const { clan, invite } = await setUp();
+    expect(await status("olivia", "DELETE", clan)).toBe(200);
+    expect(await status("olivia", "GET", clan)).toBe(404);
+    expect(await status(null, "GET", `/invites/${invite.code}`)).toBe(404);
+  });
+});

@@ -1,0 +1,296 @@
+import { Copy, Crown, Link2, MoreHorizontal, ShieldCheck, ShieldOff, Trash2, UserMinus, UserPlus } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import type { Invite, Member, MemberResources, Role } from "@shared/api";
+import { MAX_CLAN_MEMBERS, RARITIES } from "@shared/war/data";
+import type { ResourceGroup, Resources } from "@shared/war/resources";
+import { GROUP_ICON, Initials, Loading, PageHeader, Problem, RARITY_DOT, RoleBadge, rarityName } from "@/components/bits";
+import { useCurrentClan } from "@/components/shell";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useAllResources, useInvites, useSend } from "@/lib/api";
+import { runtime } from "@/lib/api";
+import { useNow } from "@/lib/time";
+import { ago, cn, compact, full } from "@/lib/utils";
+
+const eggCount = (r: Resources) => RARITIES.reduce((sum, x) => sum + r.eggs[x], 0) + r.slots.length;
+const COLUMNS: { label: string; icon: ResourceGroup; read: (r: Resources) => number }[] = [
+  { label: "Winders", icon: "winders", read: (r) => r.winders },
+  { label: "Mounts", icon: "mounts", read: (r) => r.mounts },
+  { label: "Eggshells", icon: "eggshells", read: (r) => r.eggshells },
+  { label: "Eggs", icon: "eggs", read: eggCount },
+  { label: "Pets", icon: "pets", read: (r) => r.pets },
+  { label: "Tickets", icon: "tickets", read: (r) => r.tickets },
+  { label: "Hammers", icon: "hammers", read: (r) => r.hammers },
+  { label: "Vials", icon: "tech", read: (r) => r.vials },
+  { label: "Coins", icon: "coins", read: (r) => r.coins },
+  { label: "Gems", icon: "gems", read: (r) => r.gems },
+];
+
+type Sort = "name" | "updated" | number;
+
+export function MembersPage() {
+  const clan = useCurrentClan();
+  const { data, error, refetch } = useAllResources(clan.id, clan.leads);
+  return (
+    <>
+      <PageHeader title="Members" action={clan.leads && <InviteDialog />}>
+        {clan.members.length} of {MAX_CLAN_MEMBERS} places taken.{clan.leads ? " Tap a name to see everything they have." : " Only your leaders can see what each person has."}
+      </PageHeader>
+      {clan.leads ? (
+        error && !data ? <Problem message={error.message} retry={() => void refetch()} /> : data ? <Stockpiles resources={data} /> : <Loading />
+      ) : (
+        <Card className="py-0">
+          <ul className="divide-y">
+            {clan.members.map((m) => (
+              <li key={m.id} className="flex items-center gap-4 px-5 py-3.5">
+                <Initials name={m.name} />
+                <span className="min-w-0 flex-1 truncate font-medium">{m.name}{m.id === clan.memberId && <span className="text-muted-foreground font-normal"> (you)</span>}</span>
+                <RoleBadge role={m.role} />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </>
+  );
+}
+
+function Stockpiles({ resources }: { resources: MemberResources[] }) {
+  const clan = useCurrentClan();
+  const now = useNow();
+  const [sort, setSort] = useState<Sort>("name");
+  const [open, setOpen] = useState<string | null>(null);
+  const byId = new Map(resources.map((r) => [r.memberId, r]));
+  const rows = clan.members
+    .flatMap((member) => (byId.has(member.id) ? [{ member, saved: byId.get(member.id)! }] : []))
+    .sort((a, b) => {
+      if (sort === "updated") return (b.saved.updatedAt ?? "").localeCompare(a.saved.updatedAt ?? "");
+      if (sort === "name") return a.member.name.localeCompare(b.member.name);
+      return COLUMNS[sort].read(b.saved.data) - COLUMNS[sort].read(a.saved.data);
+    });
+  const known = rows.filter((r) => r.saved.updatedAt);
+  const total = (i: number) => known.reduce((sum, r) => sum + COLUMNS[i].read(r.saved.data), 0);
+  const shown = rows.find((r) => r.member.id === open);
+  const head = (key: Sort, label: React.ReactNode, className?: string) => (
+    <TableHead className={className} aria-sort={sort === key ? "descending" : undefined}>
+      <button type="button" className={cn("hover:text-foreground focus-visible:ring-ring/50 rounded-sm outline-none focus-visible:ring-[3px]", sort === key && "text-foreground")} onClick={() => setSort(key)}>{label}</button>
+    </TableHead>
+  );
+
+  return (
+    <>
+      {/* Phones get one card a person. The table needs the room of a computer. */}
+      <div className="space-y-3 md:hidden">
+        <Card className="gap-4 py-5">
+          <CardHeader><CardTitle>The whole clan</CardTitle></CardHeader>
+          <CardContent><Amounts values={COLUMNS.map((c, i) => ({ ...c, value: total(i) }))} /></CardContent>
+        </Card>
+        {rows.map(({ member, saved }) => (
+          <Card key={member.id} className="gap-0 py-0">
+            <div className="flex items-center gap-1 pr-2">
+              <button type="button" className="focus-visible:ring-ring/50 flex min-w-0 flex-1 items-center gap-3 rounded-xl p-4 text-left outline-none focus-visible:ring-[3px]" onClick={() => setOpen(member.id)}>
+                <Initials name={member.name} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{member.name}</span>
+                  <span className="text-muted-foreground block text-xs">{saved.updatedAt ? `Updated ${ago(saved.updatedAt, +now)}` : "No numbers yet"}</span>
+                </span>
+                <RoleBadge role={member.role} />
+              </button>
+              <MemberMenu member={member} />
+            </div>
+          </Card>
+        ))}
+      </div>
+
+      <Card className="hidden gap-0 overflow-hidden py-0 md:flex">
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              {head("name", "Member", "bg-card sticky left-0 z-10")}
+              {COLUMNS.map((c, i) => <Head key={c.label} label={c.label}>{head(i, c.label, "px-2 text-right")}</Head>)}
+              {head("updated", "Updated", "text-right")}
+              <TableHead className="w-0"><span className="sr-only">Actions</span></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map(({ member, saved }) => (
+              <TableRow key={member.id} className="group">
+                <TableCell className="bg-card group-hover:bg-muted sticky left-0 z-10 transition-colors">
+                  <button type="button" className="focus-visible:ring-ring/50 flex items-center gap-3 rounded-md text-left outline-none focus-visible:ring-[3px]" onClick={() => setOpen(member.id)}>
+                    <Initials name={member.name} className="size-8" />
+                    <span className="max-w-40 truncate font-medium underline-offset-4 group-hover:underline">{member.name}</span>
+                    <RoleIcon role={member.role} />
+                  </button>
+                </TableCell>
+                {COLUMNS.map((c) => {
+                  const value = c.read(saved.data);
+                  return <TableCell key={c.label} className={cn("px-2 text-right whitespace-nowrap tabular-nums", (!saved.updatedAt || value === 0) && "text-muted-foreground/60")} title={full(value)}>{saved.updatedAt ? compact(value) : "–"}</TableCell>;
+                })}
+                <TableCell className="text-muted-foreground text-right whitespace-nowrap">{ago(saved.updatedAt, +now)}</TableCell>
+                <TableCell className="py-1 pr-3"><MemberMenu member={member} /></TableCell>
+              </TableRow>
+            ))}
+            <TableRow className="bg-muted/50 hover:bg-muted/50 font-medium">
+              <TableCell className="bg-muted sticky left-0 z-10">Whole clan</TableCell>
+              {COLUMNS.map((c, i) => <TableCell key={c.label} className="px-2 text-right whitespace-nowrap tabular-nums" title={full(total(i))}>{compact(total(i))}</TableCell>)}
+              <TableCell colSpan={2} className="text-muted-foreground text-right font-normal whitespace-nowrap">{known.length} of {rows.length} filled in</TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+      </Card>
+
+      <Dialog open={Boolean(shown)} onOpenChange={(next) => !next && setOpen(null)}>
+        {shown && <Detail member={shown.member} saved={shown.saved} now={+now} />}
+      </Dialog>
+    </>
+  );
+}
+/** The table has no room for the word, so the shield and crown carry it. */
+function RoleIcon({ role }: { role: Role }) {
+  if (role === "member") return null;
+  const Icon = role === "owner" ? Crown : ShieldCheck;
+  const word = role === "owner" ? "Owner" : "Leader";
+  return <span title={word} className={role === "owner" ? "text-primary" : "text-muted-foreground"}><Icon className="size-4" aria-hidden="true" /><span className="sr-only">{word}</span></span>;
+}
+const Head = ({ children }: { label: string; children: React.ReactNode }) => children;
+
+function Amounts({ values }: { values: { label: string; icon: ResourceGroup; value: number }[] }) {
+  return (
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
+      {values.map(({ label, icon, value }) => {
+        const Icon = GROUP_ICON[icon];
+        return (
+          <div key={label} className="flex items-center justify-between gap-3">
+            <dt className="text-muted-foreground flex min-w-0 items-center gap-2"><Icon className="size-4 shrink-0" /> <span className="truncate">{label}</span></dt>
+            <dd className="font-medium whitespace-nowrap tabular-nums">{compact(value)}</dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+
+function Detail({ member, saved, now }: { member: Member; saved: MemberResources; now: number }) {
+  const r = saved.data;
+  const eggs = RARITIES.filter((x) => r.eggs[x] > 0);
+  return (
+    <DialogContent className="sm:max-w-lg">
+      <DialogHeader>
+        <DialogTitle className="flex items-center gap-3"><Initials name={member.name} /> <span className="min-w-0">{member.name}</span></DialogTitle>
+        <DialogDescription>{saved.updatedAt ? `Updated ${ago(saved.updatedAt, now)}` : "Hasn't added any numbers yet."}</DialogDescription>
+      </DialogHeader>
+      {saved.updatedAt && (
+        <div className="space-y-6">
+          <Amounts values={[...COLUMNS.filter((c) => c.label !== "Eggs").map((c) => ({ ...c, value: c.read(r) })), { label: "Dungeon keys", icon: "keys", value: r.keys }, { label: "Skill upgrades", icon: "skillUpgrades", value: r.skillUpgrades }]} />
+          <div>
+            <h3 className="mb-2.5 text-sm font-medium">Unhatched eggs</h3>
+            {eggs.length + r.slots.length === 0 ? <p className="text-muted-foreground text-sm">None.</p> : (
+              <ul className="flex flex-wrap gap-2 text-sm">
+                {eggs.map((x) => <li key={x} className="bg-muted flex items-center gap-2 rounded-full px-3 py-1.5"><span className={cn("size-2 rounded-full", RARITY_DOT[x])} /> {r.eggs[x]} {rarityName(x)}</li>)}
+                {r.slots.map((s, i) => {
+                  const left = Math.max(0, s.hoursLeft - (now - Date.parse(saved.updatedAt!)) / 3_600_000);
+                  return <li key={i} className="flex items-center gap-2 rounded-full border px-3 py-1.5"><span className={cn("size-2 rounded-full", RARITY_DOT[s.rarity])} /> {rarityName(s.rarity)}, {left === 0 ? "ready" : `${left < 1 ? "under 1" : Math.round(left)}h left`}</li>;
+                })}
+              </ul>
+            )}
+          </div>
+          <p className="text-muted-foreground text-sm">Forge level {r.forgeLevel}. Working on tech tier {["I", "II", "III", "IV", "V", "VI"][r.techTier - 1]}.</p>
+        </div>
+      )}
+    </DialogContent>
+  );
+}
+
+function MemberMenu({ member }: { member: Member }) {
+  const clan = useCurrentClan();
+  const [ask, setAsk] = useState<"remove" | "owner" | null>(null);
+  const send = useSend();
+  const path = `/clans/${clan.id}/members/${member.id}`;
+  const owner = clan.role === "owner";
+  if (member.id === clan.memberId || (!owner && member.role !== "member")) return <span className="block size-9" />;
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`Manage ${member.name}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {owner && (member.role === "member" ? (
+            <DropdownMenuItem onSelect={() => send.mutate({ path, method: "PATCH", json: { role: "leader" } }, { onSuccess: () => toast.success(`${member.name} is a leader now`) })}><ShieldCheck /> Make a leader</DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem onSelect={() => send.mutate({ path, method: "PATCH", json: { role: "member" } }, { onSuccess: () => toast.success(`${member.name} is a member again`) })}><ShieldOff /> Remove as leader</DropdownMenuItem>
+          ))}
+          {owner && <DropdownMenuItem onSelect={() => setAsk("owner")}><Crown /> Make the owner</DropdownMenuItem>}
+          {owner && <DropdownMenuSeparator />}
+          <DropdownMenuItem variant="destructive" onSelect={() => setAsk("remove")}><UserMinus /> Remove from clan</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <AlertDialog open={ask !== null} onOpenChange={(open) => !open && setAsk(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{ask === "owner" ? `Make ${member.name} the owner?` : `Remove ${member.name}?`}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {ask === "owner" ? "You'll stay on as a leader. Only the new owner can give it back." : "Their saved numbers are deleted here. They can join again with an invite."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep as is</AlertDialogCancel>
+            <AlertDialogAction
+              className={ask === "remove" ? buttonVariants({ variant: "destructive" }) : undefined}
+              onClick={() => send.mutate(ask === "owner" ? { path: `${path}/owner` } : { path, method: "DELETE" }, { onSuccess: () => toast.success(ask === "owner" ? `${member.name} owns the clan now` : `${member.name} was removed`) })}
+            >
+              {ask === "owner" ? "Make owner" : "Remove"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
+export const inviteLink = (code: string) => `${runtime.demo ? "https://warchest.example" : window.location.origin}/join/${code}`;
+
+function InviteDialog() {
+  return (
+    <Dialog>
+      <DialogTrigger asChild><Button><UserPlus /> Invite members</Button></DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Invite members</DialogTitle>
+          <DialogDescription>Anyone with the link can join as a member for 7 days. Post it only where your clan can see it.</DialogDescription>
+        </DialogHeader>
+        <InviteList />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function InviteList() {
+  const clan = useCurrentClan();
+  const { data } = useInvites(clan.id);
+  const send = useSend<Invite>();
+  const copy = (code: string) =>
+    navigator.clipboard.writeText(inviteLink(code)).then(() => toast.success("Link copied"), () => toast.error("Your browser blocked copying. Select the link instead."));
+  if (!data) return <Loading />;
+  return (
+    <div className="space-y-4">
+      {data.map((invite) => (
+        <div key={invite.id} className="space-y-1.5">
+          <div className="flex gap-2">
+            <Input readOnly value={inviteLink(invite.code)} aria-label="Invite link" onFocus={(e) => e.target.select()} />
+            <Button size="icon" aria-label="Copy link" onClick={() => void copy(invite.code)}><Copy /></Button>
+            <Button size="icon" variant="ghost" aria-label="Turn off link" onClick={() => send.mutate({ path: `/clans/${clan.id}/invites/${invite.id}`, method: "DELETE" })}><Trash2 /></Button>
+          </div>
+          <p className="text-muted-foreground text-xs">Works until {new Date(invite.expiresAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}. {invite.uses === 0 ? "Nobody has used it yet." : `Used ${invite.uses} ${invite.uses === 1 ? "time" : "times"}.`}</p>
+        </div>
+      ))}
+      <Button variant={data.length ? "outline" : "default"} className="w-full" disabled={send.isPending} onClick={() => send.mutate({ path: `/clans/${clan.id}/invites`, json: {} })}><Link2 /> Make {data.length ? "another" : "an invite"} link</Button>
+    </div>
+  );
+}
