@@ -1,0 +1,76 @@
+import { readFileSync } from "node:fs";
+import { PNG } from "pngjs";
+import { beforeAll, describe, expect, it } from "vitest";
+import { fill, gather } from "../shared/shot/fill.js";
+import { readShot, type Shot } from "../shared/shot/read.js";
+import { emptyResources, resourcesSchema } from "../shared/war/resources.js";
+
+/** Drawn by test/shots/make.ts. They stand in for real screenshots, which stay out of this repository. */
+const picture = (name: string) => PNG.sync.read(readFileSync(new URL(`shots/${name}.png`, import.meta.url)));
+const shots = {} as Record<"skills" | "skills-cut" | "pets" | "main" | "mounts", Shot>;
+beforeAll(() => {
+  for (const name of ["skills", "skills-cut", "pets", "main", "mounts"] as const) shots[name] = readShot(picture(name))!;
+}, 60_000);
+
+describe("reading a screenshot", () => {
+  it("reads the Skills tab", () => {
+    const shot = shots.skills;
+    if (shot?.kind !== "skills") throw new Error("not read as the Skills tab");
+    expect(shot.skills.map((s) => [s.key, s.level?.value, s.copies?.value])).toEqual([
+      ["meat", 34, 106], ["arrows", 30, 58], ["shout", 27, 90], ["shuriken", 16, 35], ["berserk", 24, 72], ["cannonBarrage", 9, 14],
+      ["thorns", 4, 20], ["buff", 7, 13], ["arrowRain", 5, 60], [null, 1, 2], [null, 2, 0],
+    ]);
+    expect(shot.skills.slice(9).map((s) => s.rarity)).toEqual(["legendary", "legendary"]);
+    expect(shot).toMatchObject({ owned: 11, tickets: { value: 72_400, rounded: true, shown: "72.4k" }, ticketsPer5: { value: 164 } });
+  });
+  it("isn't sure of a level whose price doesn't fit it", () => {
+    const shot = shots["skills-cut"];
+    if (shot?.kind !== "skills") throw new Error("not read as the Skills tab");
+    // Level 6 costs 3 copies, and this picture says 7.
+    expect(shot.skills[1]).toMatchObject({ level: { value: 6, sure: false }, copies: { value: 28, sure: false } });
+    expect(shot.skills[0]).toMatchObject({ level: { value: 11, sure: true }, copies: { value: 41, sure: true } });
+    expect(shot.ticketsPer5?.value).toBe(182);
+  });
+  it("reads the Pets tab without counting pets", () => {
+    expect(shots.pets).toMatchObject({ kind: "pets", eggshells: { value: 21_600 }, gems: { value: 385 }, emptySlots: 4 });
+  });
+  it("reads the main screen", () => {
+    expect(shots.main).toMatchObject({ kind: "main", coins: { value: 2_050_000 }, gems: { value: 1_385 }, hammers: { value: 7_348 }, forgeLevel: { value: 19 }, forgeHoursLeft: { value: 33 } });
+  });
+  it("reads the Mounts window, not the main screen behind it", () => {
+    expect(shots.mounts).toEqual({ kind: "mounts", winders: { value: 8_250, rounded: true, shown: "8.25k", sure: true }, windersPerMount: expect.objectContaining({ value: 44 }) });
+  });
+  it("takes nothing from any other picture", () => {
+    const { width, height, data } = picture("pets");
+    expect(readShot({ width, height, data: data.map((v, i) => (i % 4 === 3 ? 255 : 255 - v)) })).toBeNull();
+    expect(readShot({ width: 800, height: 1_600, data: new Uint8Array(800 * 1_600 * 4).fill(255) })).toBeNull();
+  });
+});
+
+describe("filling in from screenshots", () => {
+  const all = () => [shots.main, shots.skills, shots.pets, shots.mounts];
+  it("fills in what was read, and leaves the rest alone", () => {
+    const r = resourcesSchema.parse({ vials: 900, pets: { epic: 4 }, slots: [{ rarity: "epic", hoursLeft: 0 }], ownedSkills: { drone: { level: 3, copies: 1 } } });
+    const next = resourcesSchema.parse({ ...r, ...fill(gather(all(), r), r) });
+    expect(next).toMatchObject({ coins: 2_050_000, hammers: 7_348, tickets: 72_400, ticketsPer5: 164, eggshells: 21_600, winders: 8_250, windersPerMount: 44, forgeLevel: 19, forgeHoursLeft: 33, slots: [], slotCount: 4, vials: 900 });
+    expect(next.ownedSkills).toMatchObject({ meat: { level: 34, copies: 106 }, drone: { level: 3, copies: 1 }, bomb: { level: null } });
+    expect(next.pets.epic).toBe(4);
+    expect(next.gems).toBeNull();
+  });
+  it("keeps a saved number that the shortened one fits", () => {
+    const draft = gather(all(), resourcesSchema.parse({ tickets: 72_431, coins: 2_100_000 }));
+    expect(draft.found.find((f) => f.field === "tickets")).toMatchObject({ value: 72_431, kept: true });
+    expect(draft.found.find((f) => f.field === "coins")).toMatchObject({ value: 2_050_000, kept: false });
+  });
+  it("counts a skill that shows in two pictures once, and says how many are missing", () => {
+    const draft = gather([shots["skills-cut"], shots.skills], emptyResources());
+    expect(draft.skills.filter((s) => s.key === "meat")).toMatchObject([{ level: 34, copies: 106 }]);
+    const cut = { ...shots.skills, skills: (shots.skills as Extract<Shot, { kind: "skills" }>).skills.slice(0, 9) } as Shot;
+    expect(gather([cut], emptyResources()).missing).toBe(2);
+  });
+  it("names skills from an earlier save when a rarity isn't complete", () => {
+    const saved = resourcesSchema.parse({ ownedSkills: { morale: { level: 1 }, bomb: { level: 1 } } }).ownedSkills;
+    const shot = readShot(picture("skills"), saved);
+    expect(shot?.kind === "skills" && shot.skills.slice(9).map((s) => [s.key, s.keySure])).toEqual([["morale", false], ["bomb", false]]);
+  }, 20_000);
+});

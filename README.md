@@ -32,6 +32,7 @@ APP=https://... npx tsx test/browser/live.ts   # a site that is online, with acc
 |---|---|
 | `shared/war/data.ts` | Every game value. **After a game update, change numbers here only.** |
 | `shared/war/engine.ts` | What a stockpile is worth on a day, and who covers a snipe |
+| `shared/shot` | Reads numbers off screenshots of the game, on the member's own device. `test/shots/make.ts` draws the pictures it is tested on |
 | `docs/research.md` | Where each value comes from, and what sources disagree on |
 | `server/app.ts` | The API, and who may do what |
 | `server/pgStore.ts`, `server/migrations` | The database |
@@ -47,3 +48,11 @@ APP=https://... npx tsx test/browser/live.ts   # a site that is online, with acc
 | Appoint and remove leaders, rename, hand over or delete the clan | | | yes |
 
 All of it is checked on the server. Someone outside a clan gets "not found" for everything in it.
+
+## Screenshots
+
+Members can fill in the form from pictures of the main screen, the Skills and Pets tabs and the Mounts window.
+The pictures are read in the browser and never sent. Every number shows for checking first, and is marked when
+the letters weren't clear, two looks at the picture disagree, or a skill's price doesn't fit its level.
+**Keep real screenshots out of this repository:** they show the game's art and other players' names.
+The letters it compares with come from the font Baloo 2 (SIL Open Font License 1.1).

@@ -10,6 +10,7 @@ import {
 import { levelUp, scoreMember, skillUpgrades } from "@shared/war/engine";
 import { oldSkillTotals, skillTotal, totalOf, type ResourceGroup, type Resources } from "@shared/war/resources";
 import { Field, GROUP_ICON, Loading, NumberInput, PageHeader, Problem, RARITY_DOT, rarityName, StockInput } from "@/components/bits";
+import { Screenshots } from "@/components/screenshots";
 import { useCurrentClan } from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -80,7 +81,12 @@ function ResourceForm({ saved, updatedAt, reportedBy, other }: { saved: Resource
     <>
       <PageHeader
         title={other ? `${other.name}'s resources` : "My resources"}
-        action={updatedAt && !dirty && <Button type="button" variant="outline" disabled={send.isPending} onClick={save}><Check /> Nothing has changed</Button>}
+        action={
+          <div className="flex flex-wrap gap-2">
+            <Screenshots r={r} onFill={(changes) => { setR((prev) => ({ ...prev, ...changes })); setDirty(true); }} />
+            {updatedAt && !dirty && <Button type="button" variant="outline" disabled={send.isPending} onClick={save}><Check /> Nothing has changed</Button>}
+          </div>
+        }
       >
         {other ? "You're filling this in for them, and it's saved with your name." : "Leaders use these to plan."} Leave a box blank if you don't know, and enter 0 for none. You can type numbers the way the game shows them, like 12.5k.
       </PageHeader>
@@ -193,6 +199,16 @@ function Bonus({ r, set, name }: Part & { name: PersonalTechKey }) {
   );
 }
 
+/** Enter goes to the next box of the group, so counts can be typed one after another. */
+function nextOnEnter(e: React.KeyboardEvent<HTMLElement>) {
+  if (e.key !== "Enter" || !(e.target instanceof HTMLInputElement)) return;
+  e.preventDefault();
+  const boxes = [...e.currentTarget.querySelectorAll("input")];
+  const next = boxes[boxes.indexOf(e.target) + 1];
+  if (next) next.focus();
+  else e.target.blur();
+}
+
 type Counts = Record<Rarity, number | null>;
 const FIRST = RARITIES.slice(0, 6);
 /** One box a rarity. The top three stay folded away until someone has them. `per` counts in rows. */
@@ -200,7 +216,7 @@ function ByRarity({ label, value, onChange, per = 1 }: { label: string; value: C
   const [more, setMore] = useState(() => RARITIES.slice(6).some((x) => value[x] !== null));
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-x-3 gap-y-3 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-4">
+      <div className="grid grid-cols-2 gap-x-3 gap-y-3 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-4" onKeyDown={nextOnEnter}>
         {(more ? RARITIES : FIRST).map((rarity) => {
           const n = value[rarity];
           return (
@@ -212,6 +228,7 @@ function ByRarity({ label, value, onChange, per = 1 }: { label: string; value: C
               <div className="w-14 shrink-0 sm:w-20">
                 <StockInput
                   aria-label={`${rarityName(rarity)} ${label}`}
+                  enterKeyHint="next"
                   placeholder="–"
                   className="px-1.5 sm:px-3"
                   decimals={per > 1}
