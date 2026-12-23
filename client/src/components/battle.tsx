@@ -132,7 +132,7 @@ function Basis({ ours, theirs }: { ours: BattleSide; theirs: BattleSide }) {
             <li>Clan tech counts for both clans. Clan War Damage and Health are added on top, because the power you see in the game leaves them out. The rest of clan tech is already in each player's numbers, so it isn't added again.</li>
             {(!ours.war || !theirs.war) && <li>The war tech of one clan isn't known, so both are treated as equal in it.</li>}
             {unseen > 0 && <li>{unseen} {unseen === 1 ? "member's build isn't" : "members' builds aren't"} known. They fight by their power alone.</li>}
-            <li>The game doesn't publish where players stand or whom they attack, so that part is our guess. Skills aren't counted, and we assume everyone in both clans takes part.</li>
+            <li>The game doesn't publish where players stand or whom they attack, so that part is our guess. Skills aren't counted.</li>
             <li>It covers the brawl only. Ticket attacks score up to 50 points for each rival beaten, so 20 or more extra wins there can outweigh the brawl's 1,000.</li>
           </ul>
         </CollapsibleContent>

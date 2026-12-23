@@ -22,6 +22,7 @@ counts who wins. The same two records always give the same answer.
 
 From forgemaster.pro's guides, read December 23, 2026: two minutes, everyone from both clans at once, melee fighters with 2.6 times
 the health, a hit every 1.7 seconds before attack speed, melee reach 0.3 and ranged reach 7.
+That every member takes part is confirmed by a player.
 
 ## What is guessed
 
@@ -32,7 +33,6 @@ shows agreement with it, not with the game.
 
 Also not known, or left out:
 
-- Whether every member really takes part. We assume so.
 - Skills. The lineup has none.
 - Who wins when time runs out. The side with more members left counts as the winner, and level is half a win each.
 - Members whose build isn't known fight by their power alone, as melee fighters.
