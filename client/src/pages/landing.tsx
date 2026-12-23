@@ -89,7 +89,7 @@ export function LandingPage() {
           </div>
         </section>
       </main>
-      <footer className="text-muted-foreground border-t py-8 text-sm">Made by fans. Not affiliated with Lessmore or Forge Master.</footer>
+      <footer className="text-muted-foreground border-t py-8 text-sm">Made by fans. Not affiliated with Lessmore or Forge Master. Game pictures belong to Lessmore.</footer>
     </div>
   );
 }

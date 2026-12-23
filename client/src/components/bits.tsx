@@ -1,11 +1,12 @@
 import { Coins, Egg, FlaskConical, Gem, Hammer, KeyRound, Loader2, PawPrint, Rabbit, Shell, Sparkles, Ticket, TimerReset, type LucideIcon } from "lucide-react";
 import { useId, useState } from "react";
-import type { Role } from "@shared/api";
-import type { ActionKey, Rarity } from "@shared/war/data";
+import { eggPicture, skillPicture, type Role } from "@shared/api";
+import { SKILLS, type ActionKey, type Rarity, type SkillKey } from "@shared/war/data";
 import type { ResourceGroup } from "@shared/war/resources";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { usePictures } from "@/lib/api";
 import { cn, full, initials, readNumber } from "@/lib/utils";
 
 export const GROUP_ICON: Record<ResourceGroup, LucideIcon> = {
@@ -22,6 +23,22 @@ export const RARITY_DOT: Record<Rarity, string> = {
   mythic: "bg-mythic", heroic: "bg-heroic", infinite: "bg-infinite", eternal: "bg-eternal",
 };
 export const rarityName = (r: Rarity) => r[0].toUpperCase() + r.slice(1);
+
+/** The same colors for text and outlines. */
+const RARITY_TEXT: Record<Rarity, string> = {
+  common: "text-common", rare: "text-rare", epic: "text-epic", legendary: "text-legendary", ultimate: "text-ultimate",
+  mythic: "text-mythic", heroic: "text-heroic", infinite: "text-infinite", eternal: "text-eternal",
+};
+/** The game's picture, or a plain shape in the rarity's color where we have none. The name always stands beside it. */
+function Picture({ name, plain: Plain, rarity, className }: { name: string; plain: LucideIcon; rarity: Rarity; className?: string }) {
+  const { data } = usePictures();
+  if (!data?.includes(name)) return <Plain aria-hidden="true" className={cn("size-6 shrink-0 fill-current/20 p-0.5", RARITY_TEXT[rarity], className)} />;
+  return <img src={`/api/pictures/${name}`} alt="" draggable={false} className={cn("size-6 shrink-0 object-contain", className)} />;
+}
+export const EggPicture = ({ rarity, className }: { rarity: Rarity; className?: string }) => <Picture name={eggPicture(rarity)} plain={Egg} rarity={rarity} className={className} />;
+export const SkillPicture = ({ skill, className }: { skill: SkillKey; className?: string }) => (
+  <Picture name={skillPicture(skill)} plain={Sparkles} rarity={SKILLS.find((s) => s.key === skill)!.rarity} className={className} />
+);
 
 export function Logo({ className }: { className?: string }) {
   return (

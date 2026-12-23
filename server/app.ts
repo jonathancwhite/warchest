@@ -32,6 +32,7 @@ import { scoreMember, type ClanTech } from "../shared/war/engine.js";
 import { emptyResources, resourcesSchema } from "../shared/war/resources.js";
 import type { Copy } from "./game/gameStore.js";
 import type { Lookup } from "./game/lookup.js";
+import type { Picture } from "./game/pictures.js";
 import type { InviteRow, MemberRow, PlanRow, ResourceRow, Store } from "./store.js";
 
 export interface AppUser {
@@ -45,6 +46,8 @@ export interface AppOptions {
   now?: () => Date;
   /** Only there when the site is connected to the game. */
   lookup?: Lookup;
+  /** Pictures of eggs and skills, by name. */
+  pictures?: ReadonlyMap<string, Picture>;
 }
 type Env = { Variables: { user: AppUser; member: MemberRow } };
 
@@ -92,7 +95,7 @@ const readResources = (row: ResourceRow | null) => {
   return parsed?.success ? parsed.data : emptyResources();
 };
 
-export function createApp({ store, getUser, now = () => new Date(), lookup }: AppOptions) {
+export function createApp({ store, getUser, now = () => new Date(), lookup, pictures = new Map() }: AppOptions) {
   const app = new Hono<Env>().basePath("/api");
 
   app.onError((error, c) => {
@@ -103,6 +106,13 @@ export function createApp({ store, getUser, now = () => new Date(), lookup }: Ap
   app.notFound((c) => c.json({ error: "Not found" }, 404));
 
   app.get("/health", (c) => c.json({ ok: true }));
+
+  app.get("/pictures", (c) => c.json([...pictures.keys()]));
+  app.get("/pictures/:name", (c) => {
+    const picture = pictures.get(c.req.param("name"));
+    if (!picture) throw new ApiError(404, "Not found");
+    return c.body(picture.bytes, 200, { "content-type": picture.type, "cache-control": "public, max-age=604800", "x-content-type-options": "nosniff" });
+  });
 
   app.get("/me", async (c) => {
     const user = await getUser(c.req.raw);

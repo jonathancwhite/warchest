@@ -9,7 +9,7 @@ import {
 } from "@shared/war/data";
 import { levelUp, scoreMember, skillUpgrades } from "@shared/war/engine";
 import { oldSkillTotals, skillTotal, totalOf, type ResourceGroup, type Resources } from "@shared/war/resources";
-import { Field, GROUP_ICON, Loading, NumberInput, PageHeader, Problem, RARITY_DOT, rarityName, StockInput } from "@/components/bits";
+import { EggPicture, Field, GROUP_ICON, Loading, NumberInput, PageHeader, Problem, RARITY_DOT, rarityName, SkillPicture, StockInput } from "@/components/bits";
 import { GameBuildCard } from "@/components/game";
 import { Screenshots } from "@/components/screenshots";
 import { useCurrentClan } from "@/components/shell";
@@ -218,7 +218,7 @@ function nextOnEnter(e: React.KeyboardEvent<HTMLElement>) {
 type Counts = Record<Rarity, number | null>;
 const FIRST = RARITIES.slice(0, 6);
 /** One box a rarity. The top three stay folded away until someone has them. `per` counts in rows. */
-function ByRarity({ label, value, onChange, per = 1 }: { label: string; value: Counts; onChange: (v: Counts) => void; per?: number }) {
+function ByRarity({ label, value, onChange, per = 1, eggs = false }: { label: string; eggs?: boolean; value: Counts; onChange: (v: Counts) => void; per?: number }) {
   const [more, setMore] = useState(() => RARITIES.slice(6).some((x) => value[x] !== null));
   return (
     <div className="space-y-4">
@@ -228,10 +228,10 @@ function ByRarity({ label, value, onChange, per = 1 }: { label: string; value: C
           return (
             <label key={rarity} className="flex min-w-0 items-center gap-1.5 sm:gap-3">
               <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
-                <span className={cn("size-2.5 shrink-0 rounded-full", RARITY_DOT[rarity])} />
+                {eggs ? <EggPicture rarity={rarity} className="-mr-0.5 size-5 sm:mr-0 sm:size-6" /> : <span className={cn("size-2.5 shrink-0 rounded-full", RARITY_DOT[rarity])} />}
                 <span className="truncate">{rarityName(rarity)}</span>
               </span>
-              <div className="w-14 shrink-0 sm:w-20">
+              <div className={cn("shrink-0 sm:w-20", eggs ? "w-12" : "w-14")}>
                 <StockInput
                   aria-label={`${rarityName(rarity)} ${label}`}
                   enterKeyHint="next"
@@ -279,9 +279,10 @@ function Skills({ r, set }: Part) {
                 const { level, copies } = r.ownedSkills[key];
                 const next = level && copies !== null ? levelUp(level, copies) : null;
                 return (
-                  <li key={key} className="grid grid-cols-[1fr_4rem_6rem] items-center gap-2.5">
+                  <li key={key} className="grid grid-cols-[1.75rem_1fr_4rem_6rem] items-center gap-2.5">
+                    <SkillPicture skill={key} className="size-7" />
                     <span className="min-w-0 text-sm leading-tight">
-                      <span className="block truncate">{name}</span>
+                      <span className="block">{name}</span>
                       {next && next.upgrades > 0 && <span className="text-ours block text-xs tabular-nums">+{next.upgrades} to {next.level}</span>}
                       {copies !== null && copies > 0 && !level && <span className="text-legendary block text-xs">Add its level</span>}
                     </span>
@@ -335,7 +336,7 @@ function Eggs({ r, set }: Part) {
         />
         <span>Count in rows of 5 <span className="text-muted-foreground block">6 rows and 1 egg is 6.2</span></span>
       </label>
-      <ByRarity key={rows ? "rows" : "eggs"} label={rows ? "unhatched egg rows" : "unhatched eggs"} per={rows ? 5 : 1} value={r.eggs} onChange={(v) => set("eggs", v)} />
+      <ByRarity eggs key={rows ? "rows" : "eggs"} label={rows ? "unhatched egg rows" : "unhatched eggs"} per={rows ? 5 : 1} value={r.eggs} onChange={(v) => set("eggs", v)} />
     </Section>
   );
 }
@@ -392,7 +393,7 @@ function Slots({ r, set }: Part) {
         </div>
         {r.slots.map((slot, i) => (
           <div key={i} className="grid grid-cols-[auto_1fr_7.5rem_auto] items-center gap-2 sm:gap-3">
-            <span className={cn("size-2.5 rounded-full", RARITY_DOT[slot.rarity])} />
+            <EggPicture rarity={slot.rarity} />
             <NativeSelect aria-label={`Egg in slot ${i + 1}`} value={slot.rarity} onChange={(e) => change(i, { rarity: e.target.value as Rarity })}>
               {RARITIES.map((x) => <option key={x} value={x}>{rarityName(x)}</option>)}
             </NativeSelect>

@@ -111,7 +111,7 @@ export function Shell() {
               </NavLink>
             ))}
           </nav>
-          <p className="text-muted-foreground mt-auto px-2.5 text-xs text-pretty">Made by fans. Not affiliated with Lessmore or Forge Master.</p>
+          <p className="text-muted-foreground mt-auto px-2.5 text-xs text-pretty">Made by fans. Not affiliated with Lessmore or Forge Master. Game pictures belong to Lessmore.</p>
         </aside>
 
         <header className="bg-background/85 sticky top-0 z-30 flex items-center justify-between gap-2 border-b px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur-md lg:hidden">

@@ -6,7 +6,7 @@ import { skillUpgrades } from "@shared/war/engine";
 import type { Invite, Member, MemberResources, Role } from "@shared/api";
 import { MAX_CLAN_MEMBERS, RARITIES, skillCost, SKILLS, type Rarity } from "@shared/war/data";
 import { leftBlank, oldSkillTotals, skillTotal, totalOf, type ResourceGroup, type Resources } from "@shared/war/resources";
-import { GROUP_ICON, Initials, Loading, PageHeader, Problem, RARITY_DOT, RoleBadge, rarityName } from "@/components/bits";
+import { EggPicture, GROUP_ICON, Initials, Loading, PageHeader, Problem, RARITY_DOT, RoleBadge, rarityName, SkillPicture } from "@/components/bits";
 import { GameClanCard } from "@/components/game";
 import { useCurrentClan } from "@/components/shell";
 import {
@@ -192,13 +192,15 @@ function Amounts({ values }: { values: (Omit<Column, "read"> & { value: number |
 }
 
 /** What someone has of each rarity. Shows nothing when they have none. */
-function Pills({ title, items }: { title: string; items: { rarity: Rarity; text: string }[] }) {
+function Pills({ title, items }: { title: string; items: { rarity: Rarity; text: string; picture?: React.ReactNode }[] }) {
   if (items.length === 0) return null;
   return (
     <div>
       <h3 className="mb-2.5 text-sm font-medium">{title}</h3>
       <ul className="flex flex-wrap gap-2 text-sm">
-        {items.map(({ rarity, text }, i) => <li key={i} className="bg-muted flex items-center gap-2 rounded-full px-3 py-1.5"><span className={cn("size-2 rounded-full", RARITY_DOT[rarity])} /> {text}</li>)}
+        {items.map(({ rarity, text, picture }, i) => (
+          <li key={i} className={cn("bg-muted flex items-center gap-2 rounded-full px-3 py-1.5", picture && "py-1 pl-2")}>{picture ?? <span className={cn("size-2 rounded-full", RARITY_DOT[rarity])} />} {text}</li>
+        ))}
       </ul>
     </div>
   );
@@ -226,7 +228,7 @@ function Detail({ member, saved, now, onRemoved }: { member: Member; saved: Memb
             items={[
               ...SKILLS.filter((s) => r.ownedSkills[s.key].level !== null || r.ownedSkills[s.key].copies !== null).map((s) => {
                 const { level, copies } = r.ownedSkills[s.key];
-                return { rarity: s.rarity, text: `${s.name} ${level === null ? "" : `Lv. ${level}, `}${copies === null ? "copies not given" : `${full(copies)}${level === null ? "" : `/${skillCost(level)}`}`}` };
+                return { rarity: s.rarity, picture: <SkillPicture skill={s.key} />, text: `${s.name} ${level === null ? "" : `Lv. ${level}, `}${copies === null ? "copies not given" : `${full(copies)}${level === null ? "" : `/${skillCost(level)}`}`}` };
               }),
               ...oldSkillTotals(r).map((x) => ({ rarity: x, text: `${full(r.skills[x].count!)} ${rarityName(x)} in all` })),
             ]}
@@ -234,10 +236,10 @@ function Detail({ member, saved, now, onRemoved }: { member: Member; saved: Memb
           <Pills
             title="Unhatched eggs"
             items={[
-              ...counted(r.eggs),
+              ...counted(r.eggs).map((x) => ({ ...x, picture: <EggPicture rarity={x.rarity} /> })),
               ...r.slots.map((s) => {
                 const left = Math.max(0, s.hoursLeft - (now - Date.parse(saved.updatedAt!)) / 3_600_000);
-                return { rarity: s.rarity, text: `${rarityName(s.rarity)} hatching, ${left === 0 ? "ready" : `${left < 1 ? "under 1" : Math.round(left)}h left`}` };
+                return { rarity: s.rarity, picture: <EggPicture rarity={s.rarity} />, text: `${rarityName(s.rarity)} hatching, ${left === 0 ? "ready" : `${left < 1 ? "under 1" : Math.round(left)}h left`}` };
               }),
             ]}
           />

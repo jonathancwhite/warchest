@@ -34,6 +34,8 @@ export async function api<T>(path: string, method = "GET", json?: unknown): Prom
 }
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/me") });
+/** Names of the pictures this site has. They change only when the server starts with new ones. */
+export const usePictures = () => useQuery({ queryKey: ["pictures"], queryFn: () => api<string[]>("/pictures"), staleTime: 600_000 });
 const clanKey = (clanId: string, ...rest: string[]) => ["clan", clanId, ...rest];
 export const useClan = (clanId: string) => useQuery({ queryKey: clanKey(clanId), queryFn: () => api<ClanDetail>(`/clans/${clanId}`) });
 export const useMyResources = (clanId: string) =>

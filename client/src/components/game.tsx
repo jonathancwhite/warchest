@@ -2,8 +2,9 @@ import { Gamepad2, LoaderCircle, RefreshCw, Unlink, UserPlus, UsersRound } from 
 import { useState } from "react";
 import { toast } from "sonner";
 import type { GameClanView, GamePlayerRow } from "@shared/api";
+import type { SkillKey } from "@shared/war/data";
 import type { Resources } from "@shared/war/resources";
-import { Field, Initials } from "@/components/bits";
+import { Field, Initials, SkillPicture } from "@/components/bits";
 import { useCurrentClan } from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -120,7 +121,7 @@ function Roster({ view }: { view: GameClanView }) {
                 <span className="min-w-0 flex-1 text-sm">
                   <span className="block truncate font-medium">{p.name}{member && member.name !== p.name && <span className="text-muted-foreground font-normal"> is {member.name} here</span>}</span>
                   <span className="text-muted-foreground block text-xs">{about(p)}</span>
-                  {p.build && p.build.skills.length > 0 && <span className="text-muted-foreground block text-xs">{p.build.skills.map((s) => `${s.name} ${s.level}`).join(", ")}</span>}
+                  {p.build && p.build.skills.length > 0 && <span className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">{p.build.skills.map((s) => <span key={s.name} className="flex items-center gap-1.5">{s.key && <SkillPicture skill={s.key} className="size-5" />}{s.name} {s.level}</span>)}</span>}
                 </span>
                 <span className="text-right text-sm tabular-nums">
                   {p.power !== null && <span className="block font-medium">{compact(p.power)}</span>}
@@ -145,7 +146,7 @@ export function GameBuildCard({ memberId, own, r, onFill }: { memberId: string; 
   if (!data?.on || (data.id === null && data.choices.length === 0)) return null;
   const path = `/clans/${clan.id}/game/members/${memberId}`;
   const { build } = data;
-  const differs: { what: string; game: number; here: number | null }[] = [];
+  const differs: { skill?: SkillKey; what: string; game: number; here: number | null }[] = [];
   const changes: Partial<Resources> = {};
   if (build?.forgeLevel && build.forgeLevel !== r.forgeLevel) {
     differs.push({ what: "Forge level", game: build.forgeLevel, here: r.forgeLevel });
@@ -153,7 +154,7 @@ export function GameBuildCard({ memberId, own, r, onFill }: { memberId: string; 
   }
   for (const { key, name, level } of build?.skills ?? []) {
     if (key === null || r.ownedSkills[key].level === level) continue;
-    differs.push({ what: name, game: level, here: r.ownedSkills[key].level });
+    differs.push({ skill: key, what: name, game: level, here: r.ownedSkills[key].level });
     changes.ownedSkills = { ...(changes.ownedSkills ?? r.ownedSkills), [key]: { ...r.ownedSkills[key], level } };
   }
   return (
@@ -183,7 +184,7 @@ export function GameBuildCard({ memberId, own, r, onFill }: { memberId: string; 
             {build && differs.length === 0 && <p>It matches what's entered here.</p>}
             {differs.length > 0 && (
               <ul className="space-y-1.5">
-                {differs.map((d) => <li key={d.what}>{d.what} is <span className="font-medium tabular-nums">{d.game}</span> in the game, and <span className="tabular-nums">{d.here ?? "blank"}</span> here.</li>)}
+                {differs.map((d) => <li key={d.what} className="flex items-center gap-2">{d.skill && <SkillPicture skill={d.skill} />}<span>{d.what} is <span className="font-medium tabular-nums">{d.game}</span> in the game, and <span className="tabular-nums">{d.here ?? "blank"}</span> here.</span></li>)}
               </ul>
             )}
             <div className="flex flex-wrap gap-2">
