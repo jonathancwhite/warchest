@@ -6,6 +6,7 @@ import type { ClanDetail, GameClanView, GamePlayerView, Invite, Me, MemberResour
 export const runtime = {
   demo: false,
   request: (path: string, init: RequestInit): Promise<Response> => fetch(`/api${path}`, init),
+  pictureUrl: (name: string) => `/api/pictures/${name}`,
 };
 
 export class RequestError extends Error {

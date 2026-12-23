@@ -8,7 +8,14 @@ const HOUR = 60 * MINUTE;
 /** The source allows this many reads in any minute, for the whole site. */
 export const ALLOWED_PER_MINUTE = 50;
 /** We stay below it, over a window a little longer than a minute, to cover requests that arrive late. */
-export const READS = { limit: 45, windowMs: 65 * SECOND, /** Upkeep stops here, so people who are waiting have room. */ upkeep: 30 };
+export const READS = {
+  limit: 45,
+  windowMs: 65 * SECOND,
+  /** Upkeep stops here, so people who are waiting have room. */
+  upkeep: 30,
+  /** Reads go out one by one at this pace. The source turns away a handful at once, even below the limit. */
+  gapMs: 1.5 * SECOND,
+};
 
 /** How old a copy may be before it is read again. */
 export const FRESH: Record<GameKind, number> = { clan: HOUR, player: 3 * HOUR };
@@ -76,7 +83,7 @@ export function createLookup({ store, connector, now = () => new Date() }: { sto
     async step(): Promise<number> {
       const job = await store.take(LOCK);
       if (!job) return 2 * SECOND;
-      const permit = await store.permit(job.priority === 2 ? READS.upkeep : READS.limit, READS.windowMs);
+      const permit = await store.permit(job.priority === 2 ? READS.upkeep : READS.limit, READS.windowMs, READS.gapMs);
       if (!permit.ok) {
         await store.release(job);
         return permit.waitMs;
@@ -94,10 +101,7 @@ export function createLookup({ store, connector, now = () => new Date() }: { sto
         if (!(error instanceof GameNotFound)) {
           console.error("Game lookup:", error instanceof Error ? error.message : error);
           // One failure slows the whole site down, and each one after it doubles the wait, up to half an hour.
-          const failures = await store.failed();
-          const backoff = Math.min(15 * SECOND * 2 ** (failures - 1), 30 * MINUTE);
-          const wait = Math.max(backoff, (error instanceof GameBusy && error.retryAfterMs) || 0);
-          await store.pause(wait);
+          const wait = await store.trouble(error instanceof GameBusy ? error.retryAfterMs : 0);
           if (job.attempts + 1 >= TRIES) await store.finish(job);
           else await store.release(job, { waitMs: wait });
           return wait;
@@ -118,8 +122,8 @@ export function createLookup({ store, connector, now = () => new Date() }: { sto
       await store.tidy();
     },
 
-    /** Works through the line until stopped. A few at once, so one slow answer doesn't hold up the rest. */
-    start(atOnce = 3) {
+    /** Works through the line until stopped. Two at once, so one slow answer doesn't hold up the rest. */
+    start(atOnce = 2) {
       let running = true;
       const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
       const loop = async (work: () => Promise<number>) => {

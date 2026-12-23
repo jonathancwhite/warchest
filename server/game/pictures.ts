@@ -26,14 +26,14 @@ export async function fetchPictures({ addresses, saved, save, store, request = f
   addresses: Map<string, string>;
   saved: Set<string>;
   save: (name: string, picture: Picture) => Promise<void>;
-  store: Pick<GameStore, "permit" | "pause">;
+  store: Pick<GameStore, "permit" | "trouble">;
   request?: typeof fetch;
   wait?: (ms: number) => Promise<unknown>;
 }) {
   for (const [name, address] of addresses) {
     if (saved.has(name)) continue;
     for (;;) {
-      const permit = await store.permit(READS.upkeep, READS.windowMs);
+      const permit = await store.permit(READS.upkeep, READS.windowMs, READS.gapMs);
       if (permit.ok) break;
       await wait(permit.waitMs);
     }
@@ -45,7 +45,7 @@ export async function fetchPictures({ addresses, saved, save, store, request = f
       continue;
     }
     if (!response.ok || !TYPES.includes(type)) {
-      if ([429, 503].includes(response.status)) await store.pause((Number(response.headers.get("retry-after")) || 60) * 1_000);
+      if ([429, 503].includes(response.status)) await store.trouble((Number(response.headers.get("retry-after")) || 60) * 1_000);
       throw new Error(`${name} answered ${response.status} ${type}`);
     }
     const bytes = new Uint8Array(await response.arrayBuffer());

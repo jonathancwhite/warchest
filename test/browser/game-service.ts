@@ -1,4 +1,5 @@
 /** Stands in for the source, with an invented clan in the shape its records have. For the browser walk: npx tsx test/browser/game-service.ts */
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { GameNotFound, type GameData, type GameKind } from "../../server/game/connector.js";
 import { sampleConnector } from "../../server/game/sample.js";
@@ -14,8 +15,8 @@ const asRecord = (kind: GameKind, data: GameData[GameKind]) => {
 };
 const SQUARE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 createServer((request, response) => {
-  // Pictures: a flat square in place of any of them.
-  if (request.url!.startsWith("/picture")) return void response.writeHead(200, { "content-type": "image/png" }).end(SQUARE);
+  // Pictures: from PICTURES_DIR when it's set, and a flat square otherwise.
+  if (request.url!.startsWith("/picture/")) return void response.writeHead(200, { "content-type": "image/png" }).end(process.env.PICTURES_DIR ? readFileSync(`${process.env.PICTURES_DIR}/${request.url!.slice(9)}.png`) : SQUARE);
   const [, kind, id] = request.url!.split("/") as [string, GameKind, string];
   const answer = (status: number, body: unknown) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
   game.read(kind, id, AbortSignal.timeout(5_000)).then((data) => answer(200, asRecord(kind, data)), (error) => answer(error instanceof GameNotFound ? 404 : 500, {}));

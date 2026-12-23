@@ -23,9 +23,13 @@ const store = memoryStore(() => clock ?? new Date());
 // An invented clan answers in place of forgemaster.pro.
 const lookup = createLookup({ store: memoryGameStore(() => new Date(), store.gameTies), connector: sampleConnector([...SAMPLE_PEOPLE.map((p) => p.name), "Quill", "Orrin"], 250) });
 lookup.start();
+/** Filled in when the demo is built, from outside this repository. */
+declare const __PICTURES__: Record<string, string>;
+runtime.pictureUrl = (name) => __PICTURES__[name]!;
 const server = createApp({
   store,
   lookup,
+  pictures: new Map(Object.keys(__PICTURES__).map((name) => [name, { type: "image/png", bytes: new Uint8Array() }])),
   now: () => clock ?? new Date(),
   getUser: async (request) => {
     const id = request.headers.get("x-demo-user") ?? current;

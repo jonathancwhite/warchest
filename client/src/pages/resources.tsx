@@ -266,10 +266,10 @@ function Skills({ r, set }: Part) {
         <Price label="Tickets needed for 5 skill summons" hint={`The price now, not what you have. Blank counts as ${COSTS.ticketsPer5Skills}.`} max={COSTS.ticketsPer5Skills} value={r.ticketsPer5} onChange={(v) => set("ticketsPer5", v)} />
       </div>
       <p className="text-muted-foreground mb-5 text-sm text-pretty">Copy these from the Skills tab in the game: the level, and the number before the "/". Skip skills you don't have.</p>
-      <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">
+      <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
         {groups.map(({ rarity, skills }) => (
           <div key={rarity} role="group" aria-label={`${rarityName(rarity)} skills`}>
-            <div className="text-muted-foreground mb-2 grid grid-cols-[1fr_4rem_6rem] items-center gap-2.5 text-xs">
+            <div className="text-muted-foreground mb-2 grid grid-cols-[1fr_3.75rem_5.5rem] items-center gap-2 text-xs">
               <span className="text-foreground flex items-center gap-2 text-sm font-medium"><span className={cn("size-2.5 rounded-full", RARITY_DOT[rarity])} />{rarityName(rarity)}</span>
               <span>Level</span>
               <span>Copies</span>
@@ -279,7 +279,7 @@ function Skills({ r, set }: Part) {
                 const { level, copies } = r.ownedSkills[key];
                 const next = level && copies !== null ? levelUp(level, copies) : null;
                 return (
-                  <li key={key} className="grid grid-cols-[1.75rem_1fr_4rem_6rem] items-center gap-2.5">
+                  <li key={key} className="grid grid-cols-[1.75rem_1fr_3.75rem_5.5rem] items-center gap-2">
                     <SkillPicture skill={key} className="size-7" />
                     <span className="min-w-0 text-sm leading-tight">
                       <span className="block">{name}</span>

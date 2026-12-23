@@ -316,7 +316,7 @@ describe.each(backends)("%s", (backend, makeStore) => {
     const names = ["Olivia", "liam", "Quill", "Orrin", "Orrin"];
     beforeEach(async () => {
       const games = memoryGameStore(() => now, () => ({ clans: [SAMPLE_CLAN], players: [] }));
-      const lookup = createLookup({ store: games, connector: sampleConnector(names, 0, () => now), now: () => now });
+      const lookup = createLookup({ store: { ...games, permit: async () => ({ ok: true }) }, connector: sampleConnector(names, 0, () => now), now: () => now });
       step = lookup.step;
       app = createApp({ store: await makeStore(), now: () => now, lookup, getUser });
     });

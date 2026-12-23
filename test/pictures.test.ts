@@ -13,7 +13,7 @@ function source(answer: (url: string) => Response) {
     asked, kept, permits: () => permits,
     run: (saved: string[] = []) => fetchPictures({
       addresses, saved: new Set(saved), save: async (name, picture) => void kept.set(name, picture), wait: async () => {},
-      store: { permit: async () => (permits++ % 2 ? { ok: true } : { ok: false, waitMs: 5 }), pause: async () => {} },
+      store: { permit: async () => (permits++ % 2 ? { ok: true } : { ok: false, waitMs: 5 }), trouble: async () => 0 },
       request: (async (url: string) => (asked.push(url), answer(url))) as typeof fetch,
     }),
   };
