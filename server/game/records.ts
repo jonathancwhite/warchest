@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_SERVER } from "../../shared/api.js";
 import { SKILLS, type SkillKey } from "../../shared/war/data.js";
 import { GameBusy, GameNotFound, GameUnreadable, type GameConnector, type GameData, type GameKind } from "./connector.js";
 
@@ -9,11 +10,12 @@ const time = z.iso.datetime({ offset: true }).transform((t) => new Date(t).toISO
 /** Members come as rows: key, name, role, power, and more we don't use. Rows without a key or a name are players who hide. */
 const row = z.tuple([text, text, text.nullable().catch(null), z.number().min(0).nullable().catch(null)], z.unknown());
 const clan = z
-  .object({ name: text, tech: z.number().min(0).max(1).nullable().catch(null), fetched_at: time, list: z.array(z.unknown()).max(200) })
+  .object({ name: text, tech: z.number().min(0).max(1).nullable().catch(null), server: z.number().int().min(1).max(MAX_SERVER).nullable().catch(null), fetched_at: time, list: z.array(z.unknown()).max(200) })
   .transform(
     (c): GameData["clan"] => ({
       name: c.name,
       techPercent: c.tech === null ? null : Math.round(c.tech * 1_000) / 10,
+      server: c.server,
       asOf: c.fetched_at,
       members: c.list.flatMap((item) => {
         const { data } = row.safeParse(item);

@@ -1,7 +1,7 @@
 import type pg from "pg";
 import type { ClanRow, InviteRow, MemberRow, PlanRow, ResourceRow, Store, WarRow } from "./store.js";
 
-const CLAN = 'id, name, tag, tech, game_id AS "gameId"';
+const CLAN = 'id, name, tag, server, tech, game_id AS "gameId"';
 const MEMBER = 'id, clan_id AS "clanId", user_id AS "userId", name, role, joined_at AS "joinedAt", game_id AS "gameId"';
 const INVITE = 'id, clan_id AS "clanId", code, created_at AS "createdAt", expires_at AS "expiresAt", uses';
 
@@ -25,25 +25,28 @@ export function pgStore(pool: pg.Pool): Store {
   }
 
   return {
-    createClan: ({ name, tag, userId, playerName }) =>
+    createClan: ({ name, tag, server, userId, playerName }) =>
       inTransaction(async (client) => {
-        const { rows } = await client.query<ClanRow>(`INSERT INTO clans (name, tag) VALUES ($1, $2) RETURNING ${CLAN}`, [name, tag]);
+        const { rows } = await client.query<ClanRow>(`INSERT INTO clans (name, tag, server) VALUES ($1, $2, $3) RETURNING ${CLAN}`, [name, tag, server]);
         await client.query("INSERT INTO members (clan_id, user_id, name, role) VALUES ($1, $2, $3, 'owner')", [rows[0].id, userId, playerName]);
         return rows[0];
       }),
     clan: (id) => one<ClanRow>(`SELECT ${CLAN} FROM clans WHERE id = $1`, [id]),
     async updateClan(id, patch) {
       await pool.query(
-        "UPDATE clans SET name = COALESCE($2, name), tag = COALESCE($3, tag), tech = COALESCE($4, tech) WHERE id = $1",
-        [id, patch.name ?? null, patch.tag ?? null, patch.tech ? JSON.stringify(patch.tech) : null],
+        "UPDATE clans SET name = COALESCE($2, name), tag = COALESCE($3, tag), tech = COALESCE($4, tech), server = CASE WHEN $5 THEN $6 ELSE server END WHERE id = $1",
+        [id, patch.name ?? null, patch.tag ?? null, patch.tech ? JSON.stringify(patch.tech) : null, patch.server !== undefined, patch.server ?? null],
       );
+    },
+    async fillServer(id, server) {
+      await pool.query("UPDATE clans SET server = $2 WHERE id = $1 AND server IS NULL", [id, server]);
     },
     async deleteClan(id) {
       await pool.query("DELETE FROM clans WHERE id = $1", [id]);
     },
     async clansFor(userId) {
       const rows = await all<ClanRow & { role: MemberRow["role"]; members: number }>(
-        `SELECT c.id, c.name, c.tag, c.tech, c.game_id AS "gameId", m.role,
+        `SELECT c.id, c.name, c.tag, c.server, c.tech, c.game_id AS "gameId", m.role,
                 (SELECT count(*)::int FROM members x WHERE x.clan_id = c.id) AS members
          FROM members m JOIN clans c ON c.id = m.clan_id WHERE m.user_id = $1 ORDER BY m.joined_at`,
         [userId],

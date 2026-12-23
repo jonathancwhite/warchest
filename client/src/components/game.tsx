@@ -86,6 +86,9 @@ export function GameClanCard() {
                 {gone.length > 0 && ` ${gone.join(", ")} ${gone.length === 1 ? "isn't" : "aren't"} in the clan in the game any more.`}
               </p>
             )}
+            {data.clan?.server && clan.server !== null && data.clan.server !== clan.server && (
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">forgemaster.pro has this clan on Server {data.clan.server}, and it's Server {clan.server} here. <Button type="button" size="sm" variant="secondary" disabled={send.isPending} onClick={() => send.mutate({ path: `/clans/${clan.id}`, method: "PATCH", json: { server: data.clan!.server } })}>Use {data.clan.server}</Button></p>
+            )}
             <div className="flex flex-wrap gap-2">
               {named.length > 0 && <Button type="button" size="sm" disabled={send.isPending} onClick={() => send.mutate({ path: `${path}/match`, json: { match: named.map((p) => ({ playerId: p.id, memberId: p.sameName })) } })}><UsersRound /> Match {named.length} with the same name</Button>}
               {strangers.length > 0 && <Button type="button" size="sm" variant="secondary" disabled={send.isPending} onClick={() => send.mutate({ path: `${path}/match`, json: { add: strangers.map((p) => p.id) } })}><UserPlus /> Add {strangers.length} who {strangers.length === 1 ? "isn't" : "aren't"} here</Button>}

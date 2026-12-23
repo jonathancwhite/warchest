@@ -6,6 +6,7 @@ export interface ClanRow {
   id: string;
   name: string;
   tag: string;
+  server: number | null;
   tech: ClanTech;
   /** The key of the clan's record on forgemaster.pro, once a leader ties them together. */
   gameId: string | null;
@@ -46,9 +47,11 @@ export type PlanRow = Omit<Plan, "spendAt" | "updatedAt"> & { spendAt: Date; upd
 
 /** Everything the app keeps. Postgres in production, plain memory in the demo and in quick tests. */
 export interface Store {
-  createClan(input: { name: string; tag: string; userId: string; playerName: string }): Promise<ClanRow>;
+  createClan(input: { name: string; tag: string; server: number | null; userId: string; playerName: string }): Promise<ClanRow>;
   clan(id: string): Promise<ClanRow | null>;
-  updateClan(id: string, patch: Partial<Pick<ClanRow, "name" | "tag" | "tech">>): Promise<void>;
+  updateClan(id: string, patch: Partial<Pick<ClanRow, "name" | "tag" | "server" | "tech">>): Promise<void>;
+  /** Fills in the server where nobody has given one. */
+  fillServer(id: string, server: number): Promise<void>;
   deleteClan(id: string): Promise<void>;
   clansFor(userId: string): Promise<{ clan: ClanRow; role: Role; members: number }[]>;
 

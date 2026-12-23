@@ -200,6 +200,16 @@ describe.each(stores)("game lookup (%s)", (_name, makeStore) => {
     expect((await store.copies("player", ["p"]))[0]?.data?.name).toBe("Old");
   });
 
+  it("stops reading for a clan that is gone", async () => {
+    const s = server();
+    await s.clan("a", ["a-1", "a-2"]);
+    await pool?.query("DELETE FROM clans");
+    const kept = _name === "postgres" ? pgGameStore(pool!, now) : store;
+    await kept.tidy();
+    await run([s], 60_000);
+    expect(game.reads).toHaveLength(0);
+  });
+
   it("remembers that an id doesn't exist", async () => {
     const s = server();
     await s.clan("nobody", []);
@@ -224,8 +234,8 @@ describe("reading records", () => {
 
   it("reads a clan in one request, and leaves out players who hide", async () => {
     const list = [["00000000000000aa", "Quill", "Leader", 9e15, 4, 12], ["00000000000000ab", null, "R4", 5, 3, 1], [null, "Orrin"], ["00000000000000ac", "Rook", null, null]];
-    expect(await source({ name: "Ember", tech: 0.41349, fetched_at: "2026-12-23T12:00:00+00:00", list, more: 1 }).read("clan", "00000000000000cc", signal)).toEqual({
-      name: "Ember", techPercent: 41.3, asOf: "2026-12-23T12:00:00.000Z",
+    expect(await source({ name: "Ember", tech: 0.41349, server: 12, fetched_at: "2026-12-23T12:00:00+00:00", list, more: 1 }).read("clan", "00000000000000cc", signal)).toEqual({
+      name: "Ember", techPercent: 41.3, server: 12, asOf: "2026-12-23T12:00:00.000Z",
       members: [{ id: "00000000000000aa", name: "Quill", role: "Leader", power: 9e15 }, { id: "00000000000000ac", name: "Rook", role: null, power: null }],
     });
     expect(asked).toEqual([{ url: "http://source.test/c/00000000000000cc.json", headers: { accept: "application/json", "user-agent": "Warchest" } }]);

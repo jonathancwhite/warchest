@@ -16,8 +16,8 @@ export function memoryStore(clock: () => Date = () => new Date()): Store & { gam
     [...members.values()].filter((m) => m.clanId === clanId).sort((a, b) => +a.joinedAt - +b.joinedAt);
 
   return {
-    async createClan({ name, tag, userId, playerName }) {
-      const clan: ClanRow = { id: id(), name, tag, tech: { actions: {}, days: {} }, gameId: null };
+    async createClan({ name, tag, server, userId, playerName }) {
+      const clan: ClanRow = { id: id(), name, tag, server, tech: { actions: {}, days: {} }, gameId: null };
       clans.set(clan.id, clan);
       const m: MemberRow = { id: id(), clanId: clan.id, userId, name: playerName, role: "owner", joinedAt: clock(), gameId: null };
       members.set(m.id, m);
@@ -28,7 +28,11 @@ export function memoryStore(clock: () => Date = () => new Date()): Store & { gam
     },
     async updateClan(clanId, patch) {
       const clan = clans.get(clanId);
-      if (clan) Object.assign(clan, copy(patch));
+      if (clan) Object.assign(clan, Object.fromEntries(Object.entries(copy(patch)).filter(([, value]) => value !== undefined)));
+    },
+    async fillServer(clanId, server) {
+      const clan = clans.get(clanId);
+      if (clan) clan.server ??= server;
     },
     async deleteClan(clanId) {
       clans.delete(clanId);

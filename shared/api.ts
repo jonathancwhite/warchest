@@ -8,7 +8,7 @@ export const isLeader = (role: Role) => role !== "member";
 
 export interface Me {
   user: { id: string; name: string; email: string } | null;
-  clans: { id: string; name: string; tag: string; role: Role; members: number }[];
+  clans: { id: string; name: string; tag: string; server: number | null; role: Role; members: number }[];
 }
 
 export interface Member {
@@ -24,6 +24,8 @@ export interface ClanDetail {
   id: string;
   name: string;
   tag: string;
+  /** The game server the clan plays on. Null until someone says. */
+  server: number | null;
   role: Role;
   /** The signed-in person's own member id in this clan. */
   memberId: string;
@@ -52,6 +54,7 @@ export interface InvitePreview {
   clanId: string;
   clanName: string;
   tag: string;
+  server: number | null;
   members: number;
   /** Set when the signed-in person is in the clan already. */
   joined: boolean;
@@ -101,7 +104,7 @@ export interface GameClanView {
   on: boolean;
   id: string | null;
   /** Null until the first read is in, or when the source has no such clan. */
-  clan: ({ name: string; techPercent: number | null } & Ages) | null;
+  clan: ({ name: string; techPercent: number | null; server: number | null } & Ages) | null;
   missing: boolean;
   updating: boolean;
   /** forgemaster.pro isn't answering, so updates wait. */
@@ -150,9 +153,13 @@ const name = (max: number) => z.string().trim().min(1, "Enter a name").max(max);
 const level = z.number().int().min(0).max(200);
 const score = z.number().int().min(0).max(1_000_000_000_000);
 
+/** The game adds servers over time, so any number will do. */
+export const MAX_SERVER = 9_999;
+const server = z.number("Enter the server's number").int("Enter the server's number").min(1, "Servers start at 1").max(MAX_SERVER, "That server number is too high");
 export const createClanSchema = z.object({
   name: name(40),
   tag: z.string().trim().max(8).default(""),
+  server: server.nullable().default(null),
   playerName: name(30),
 });
 export const clanTechSchema = z.object({
@@ -162,6 +169,7 @@ export const clanTechSchema = z.object({
 export const updateClanSchema = z.object({
   name: name(40).optional(),
   tag: z.string().trim().max(8).optional(),
+  server: server.nullable().optional(),
   tech: clanTechSchema.optional(),
 });
 export const joinSchema = z.object({ playerName: name(30) });

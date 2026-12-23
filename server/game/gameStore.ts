@@ -40,7 +40,7 @@ export interface GameStore {
 
   /** Game ids of clans here that someone opened since then, and players their members named. */
   watched(since: Date): Promise<{ clans: string[]; players: string[] }>;
-  /** Drops copies of clans and players nobody here is tied to any more. */
+  /** Drops copies of clans and players nobody here is tied to any more, and stops waiting for them. */
   tidy(): Promise<void>;
 }
 
@@ -159,8 +159,10 @@ export function pgGameStore(pool: pg.Pool, clock?: () => Date): GameStore {
     },
     async tidy() {
       await pool.query("DELETE FROM game_reads WHERE at < $1", [later(await time(pool), -600_000)]);
-      await pool.query("DELETE FROM game_cache WHERE kind = 'clan' AND id NOT IN (SELECT game_id FROM clans WHERE game_id IS NOT NULL)");
-      await pool.query("DELETE FROM game_cache WHERE kind = 'player' AND id NOT IN (SELECT game_id FROM members WHERE game_id IS NOT NULL)");
+      for (const table of ["game_cache", "game_jobs"]) {
+        await pool.query(`DELETE FROM ${table} WHERE kind = 'clan' AND id NOT IN (SELECT game_id FROM clans WHERE game_id IS NOT NULL)`);
+        await pool.query(`DELETE FROM ${table} WHERE kind = 'player' AND id NOT IN (SELECT game_id FROM members WHERE game_id IS NOT NULL)`);
+      }
     },
   };
 }
@@ -231,7 +233,7 @@ export function memoryGameStore(clock: () => Date, ties: (since: Date) => { clan
     async tidy() {
       const { clans, players } = ties(new Date(0));
       const keep = new Set([...clans.map((id) => key("clan", id)), ...players.map((id) => key("player", id))]);
-      for (const k of cache.keys()) if (!keep.has(k)) cache.delete(k);
+      for (const map of [cache, jobs]) for (const k of map.keys()) if (!keep.has(k)) map.delete(k);
     },
   };
 }

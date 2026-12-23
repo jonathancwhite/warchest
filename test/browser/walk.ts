@@ -58,6 +58,8 @@ await signUp(owner, "Brannock");
 await owner.getByLabel("Clan name").fill("First Light");
 await shot(owner, "start-clan-desktop");
 await owner.getByRole("button", { name: "Start clan" }).click();
+await owner.getByLabel("Which game server is First Light on?").waitFor();
+await shot(owner, "ask-server-desktop");
 await owner.getByRole("heading", { name: "This week's war" }).waitFor();
 check(true, "a new account can start a clan");
 await owner.getByRole("link", { name: "Members" }).first().click();
@@ -240,6 +242,7 @@ if (await owner.getByText("Your clan in the game").count()) {
   await owner.getByText("3 of 5 players are matched").waitFor();
   await owner.getByRole("button", { name: "Add 2 who aren't here" }).click();
   await owner.getByText("5 of 5 players are matched").waitFor();
+  check((await owner.getByText("Server 12").filter({ visible: true }).count()) > 0, "the clan's server fills in from its record");
   await owner.getByText(/Updating/).waitFor({ state: "detached", timeout: 30_000 });
   await shot(owner, "game-clan-desktop");
   await owner.getByRole("button", { name: "See the roster" }).click();

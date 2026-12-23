@@ -8,7 +8,7 @@ const game = sampleConnector(["Brannock", "Tamsin", "Rook", "Quill", "Orrin"], 3
 const asRecord = (kind: GameKind, data: GameData[GameKind]) => {
   if (kind === "clan") {
     const c = data as GameData["clan"];
-    return { name: c.name, tech: c.techPercent! / 100, fetched_at: c.asOf, list: c.members.map((m) => [m.id, m.name, m.role, m.power, 3, 1]) };
+    return { name: c.name, server: c.server, tech: c.techPercent! / 100, fetched_at: c.asOf, list: c.members.map((m) => [m.id, m.name, m.role, m.power, 3, 1]) };
   }
   const p = data as GameData["player"];
   return { name: p.name, forge_level: p.forgeLevel! - 1, fetched_at: p.asOf, skills: p.skills.map((s) => ({ skill: s.key === "arrowRain" ? "RainOfArrows" : s.name.replaceAll(" ", ""), level: s.level - 1 })) };
