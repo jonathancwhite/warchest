@@ -49,6 +49,13 @@ Could not read: four more Turmoil pull requests (the fetch service was at its li
 - Hatching: 30 min / 2h / 4h / 8h / 16h / 32h / 41h / 55h / 83h by rarity, 2 to 4 slots.
 - Dungeon keys: 2 free a day in each of 4 dungeons, so 8. They do not stack past 2 each.
 
+- Skill upgrade: 2 copies a level from level 1, 3 from 6, 4 from 11, 5 from 15, 6 from 22, 7 from 26, 8 from 30 to 100. The same for every rarity (forgemaster.pro, skills/upgrades). All nine prices on a player's Skills tab from Dec 23, 2026 match.
+
+## Skills
+- 18 skills, three for each rarity from Common to Mythic. The game's Skills tab and the Fandom wiki both say 18.
+- forgemaster.pro lists 27. The other nine (Heroic, Infinite, Eternal) only drop after the third skill ascension.
+- Names differ a little: Fandom writes "High Morale" and "Strafe", and calls the common "Arrows" Arrow Rain, which is also an epic. We use forgemaster.pro's names and the order the game shows.
+
 ## What that means for a snipe
 - 50 winders are worth 1,200 points: 600 for the summon and 600 for merging that mount.
 - 100 eggshells are worth 1,250 straight away by merging the egg. No wait.
@@ -83,7 +90,6 @@ Could not read: four more Turmoil pull requests (the fetch service was at its li
 3. Clan tech past level 10.
 4. Whether a pet hatched that day can be merged that day for the extra 1,250. 1vcian's tool counts both.
 5. Whether personal and clan egg timers add up (assumed) or multiply.
-6. Skill upgrades: we take the skills of a rarity divided by the copies one upgrade needs, at 125 points each. Copies split between different skills can bring the real number down.
 
 ## "Snipe" as players use it
 The player sheet has a "Can snipe" tick per member. Turmoil's tracker has "snipe days": members hold their resources unless a snipe is called and they join it. That is how this site uses it.

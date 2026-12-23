@@ -175,7 +175,7 @@ describe.each(backends)("%s", (_name, makeStore) => {
 
   it("refuses numbers that make no sense", async () => {
     const { clan } = await setUp();
-    for (const bad of [{ winders: -1 }, { winders: 1.5 }, { winders: "9" }, { forgeLevel: 51 }, { tech: { extraEgg: 51 } }, { windersPerMount: 51 }, { ticketsPer5: 0 }, { skills: { rare: { copies: 9 } } }, { notes: "x".repeat(501) }, { slotCount: 2, slots: Array(3).fill({ rarity: "epic", hoursLeft: 0 }) }])
+    for (const bad of [{ winders: -1 }, { winders: 1.5 }, { winders: "9" }, { forgeLevel: 51 }, { tech: { extraEgg: 51 } }, { windersPerMount: 51 }, { ticketsPer5: 0 }, { skills: { rare: { copies: 9 } } }, { ownedSkills: { meat: { level: 101 } } }, { ownedSkills: { meat: { copies: -1 } } }, { notes: "x".repeat(501) }, { slotCount: 2, slots: Array(3).fill({ rarity: "epic", hoursLeft: 0 }) }])
       expect(await status("maya", "PUT", `${clan}/resources/me`, bad)).toBe(400);
   });
 
