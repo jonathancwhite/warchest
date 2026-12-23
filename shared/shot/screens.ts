@@ -1,5 +1,6 @@
 import { COSTS, MAX_FORGE_LEVEL, MAX_HATCH_SLOTS } from "../war/data.js";
 import { amountIn, center, readPrice, sure, type Read, type Rounded, type Seen } from "./shared.js";
+import { countMounts, type MountCount } from "./mounts.js";
 import { readDark, type Rgba, type Text } from "./text.js";
 
 const isTitle = (word: RegExp, { width }: Rgba) => (t: Text) => word.test(t.text) && Math.abs(center(t) - width / 2) < width * 0.1;
@@ -18,14 +19,16 @@ export function readPets(picture: Rgba, { numbers, words }: Seen): PetsShot | nu
   };
 }
 
-export type MountsShot = { winders: Rounded | null; windersPerMount: Read | null };
+export type MountsShot = { winders: Rounded | null; windersPerMount: Read | null; /** Null when no mounts could be made out. */ mounts: MountCount | null };
 /** The Mounts window. The main screen shows dimly behind it, so only what is under its own title counts. */
 export function readMounts(picture: Rgba, { numbers, words }: Seen): MountsShot | null {
   const title = words.find((w) => w.y < picture.height * 0.4 && isTitle(/^Mou?n?ts$/, picture)(w));
   if (!title) return null;
+  const winders = (t: Text) => t.y > title.y + title.h && t.y < title.y + title.h * 3 && Math.abs(center(t) - picture.width / 2) < picture.width * 0.15;
   return {
-    winders: amountIn(numbers, (t) => t.y > title.y + title.h && t.y < title.y + title.h * 3 && Math.abs(center(t) - picture.width / 2) < picture.width * 0.15),
+    winders: amountIn(numbers, winders),
     windersPerMount: readPrice(numbers, 1, COSTS.windersPerMount / 2, COSTS.windersPerMount),
+    mounts: countMounts(picture, numbers, title, numbers.find((t) => winders(t) && /\d[kmb]?$/.test(t.text))),
   };
 }
 

@@ -1,11 +1,11 @@
 import { ImageUp, LoaderCircle, TriangleAlert, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { MAX_FORGE_LEVEL, MAX_SKILL_LEVEL, SKILLS, skillCost, type SkillKey } from "@shared/war/data";
+import { MAX_FORGE_LEVEL, MAX_SKILL_LEVEL, RARITIES, SKILLS, skillCost, type SkillKey } from "@shared/war/data";
 import type { Resources } from "@shared/war/resources";
-import { fill, gather, type Draft, type Found, type FoundSkill, type ShotField } from "@shared/shot/fill";
+import { fill, gather, type Draft, type Found, type FoundMounts, type FoundSkill, type ShotField } from "@shared/shot/fill";
 import { MIN_WIDTH, READ_WIDTH, readShot, type Shot } from "@shared/shot/read";
-import { SkillPicture, StockInput } from "@/components/bits";
+import { RARITY_DOT, rarityName, SkillPicture, StockInput } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -28,7 +28,7 @@ const SCREENS = [
   ["Main screen", "coins, gems, hammers, forge level and its timer"],
   ["Skills", "every level and copy, tickets and their price"],
   ["Pets", "eggshells, gems, and hatching slots when all four are empty"],
-  ["Mounts", "winders and their price"],
+  ["Mounts", "winders, their price, and every mount when the whole list fits in the picture"],
 ] as const;
 
 type Picture = { data: ImageData; canvas: HTMLCanvasElement };
@@ -90,7 +90,7 @@ export function Screenshots({ r, onFill }: { r: Resources; onFill: (changes: Par
   };
 
   const unnamed = draft?.skills.filter((s) => !s.key).length ?? 0;
-  const unsure = draft ? draft.found.filter((f) => f.use && !f.sure).length + draft.skills.filter((s) => s.key && !(s.sure.key && s.sure.level && s.sure.copies)).length : 0;
+  const unsure = draft ? draft.found.filter((f) => f.use && !f.sure).length + draft.skills.filter((s) => s.key && !(s.sure.key && s.sure.level && s.sure.copies)).length + (draft.mounts?.complete && !draft.mounts.sure ? 1 : 0) : 0;
   const setFound = (field: ShotField, patch: Partial<Found>) => setDraft((d) => d && { ...d, found: d.found.map((f) => (f.field === field ? { ...f, ...patch } : f)) });
   const setSkill = (at: number, patch: Partial<FoundSkill>) => setDraft((d) => d && { ...d, skills: d.skills.map((s, i) => (i === at ? { ...s, ...patch } : s)) });
   const drop = (at: number) => setDraft((d) => d && { ...d, skills: d.skills.filter((_, i) => i !== at), icons: d.icons.filter((_, i) => i !== at) });
@@ -112,7 +112,7 @@ export function Screenshots({ r, onFill }: { r: Resources; onFill: (changes: Par
             <dl className="space-y-2.5">
               {SCREENS.map(([name, what]) => <div key={name} className="grid grid-cols-[6.5rem_1fr] gap-3"><dt className="font-medium">{name}</dt><dd className="text-muted-foreground">{what}</dd></div>)}
             </dl>
-            <p className="text-muted-foreground text-pretty">You still count pets, mounts and eggs by hand, and type in tech.</p>
+            <p className="text-muted-foreground text-pretty">You still count pets and eggs by hand, and type in tech.</p>
           </div>
         )}
         {notes.map((note) => <p key={note} className="text-legendary flex gap-2.5 text-sm"><TriangleAlert className="mt-0.5 size-4 shrink-0" /> <span className="min-w-0 break-words">{note}</span></p>)}
@@ -125,6 +125,7 @@ export function Screenshots({ r, onFill }: { r: Resources; onFill: (changes: Par
               </ul>
             )}
             {draft.emptySlots && <p className="text-sm">All four hatching slots are empty.</p>}
+            {draft.mounts && <MountsFound found={draft.mounts} onChange={(patch) => setDraft((d) => d?.mounts ? { ...d, mounts: { ...d.mounts, ...patch } } : d)} />}
             {draft.skills.length > 0 && (
               <div>
                 <div className="text-muted-foreground mb-2 grid grid-cols-[2.5rem_1fr_3.25rem_4.75rem_1.25rem] items-center gap-2 text-xs"><span /><span>Skill</span><span>Level</span><span>Copies</span><span /></div>
@@ -178,6 +179,35 @@ function FoundRow({ found, onChange }: { found: Found; onChange: (patch: Partial
       </span>
       <StockInput id={id} aria-label={label} {...box} disabled={!found.use} className={cn(!found.sure && UNSURE)} value={found.value} onChange={(value) => onChange({ value, sure: true, kept: false, shown: undefined })} />
     </li>
+  );
+}
+
+/** Every mount to merge by rarity, or empty boxes to type in when the list may be longer than the picture. */
+function MountsFound({ found, onChange }: { found: FoundMounts; onChange: (patch: Partial<FoundMounts>) => void }) {
+  const { counts, equipped, unknown, complete, sure } = found;
+  const [shown] = useState(() => RARITIES.filter((r, i) => i < 6 || counts[r]));
+  // What the picture showed. It stays put while the boxes are changed.
+  const [spare] = useState(() => Object.values(counts).reduce<number>((sum, n) => sum + (n ?? 0), 0) + unknown);
+  return (
+    <fieldset className="space-y-3">
+      <legend className="text-sm font-medium">Mounts</legend>
+      {complete ? (
+        <p className="text-muted-foreground text-sm text-pretty">{equipped + spare} in the picture: {equipped} equipped and {spare} to merge.</p>
+      ) : (
+        <p className="text-legendary text-sm text-pretty">The picture may not show your whole mount list, so none were counted. Type how many you have, without the equipped one. A box left empty keeps what you saved.</p>
+      )}
+      {unknown > 0 && complete && <p className="text-legendary text-sm text-pretty">{unknown === 1 ? "The color of 1 wasn't clear. Add it" : `The colors of ${unknown} weren't clear. Add them`} to the right box.</p>}
+      <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
+        {shown.map((r) => (
+          <label key={r} className="flex min-w-0 items-center gap-1.5 text-sm">
+            <span className={cn("size-2.5 shrink-0 rounded-full", RARITY_DOT[r])} />
+            <span className="min-w-0 flex-1 truncate">{rarityName(r)}</span>
+            <span className="w-13 shrink-0"><StockInput aria-label={`${rarityName(r)} mounts in the picture`} placeholder="–" className={cn("px-1.5", complete && !sure && Boolean(counts[r]) && UNSURE)} max={999_999} value={counts[r]} onChange={(v) => onChange({ counts: { ...counts, [r]: v }, sure: true })} /></span>
+          </label>
+        ))}
+      </div>
+      {complete && !sure && <p className="text-legendary text-xs">Check these</p>}
+    </fieldset>
   );
 }
 

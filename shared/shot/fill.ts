@@ -1,5 +1,6 @@
-import { MAX_HATCH_SLOTS, type SkillKey } from "../war/data.js";
+import { MAX_HATCH_SLOTS, RARITIES, type Rarity, type SkillKey } from "../war/data.js";
 import type { Resources } from "../war/resources.js";
+import type { MountCount } from "./mounts.js";
 import type { Shot } from "./read.js";
 import type { SkillRead } from "./skills.js";
 import type { Read, Rounded } from "./shared.js";
@@ -9,7 +10,9 @@ export type ShotField = (typeof SHOT_FIELDS)[number];
 export type Found = { field: ShotField; value: number | null; sure: boolean; /** What the game showed, when it was shortened. */ shown?: string; kept?: boolean; use: boolean };
 /** `from` is the picture it came from. */
 export type FoundSkill = Omit<SkillRead, "level" | "copies" | "keySure"> & { from: number; level: number | null; copies: number | null; sure: { key: boolean; level: boolean; copies: boolean } };
-export type Draft = { found: Found[]; skills: FoundSkill[]; emptySlots: boolean; /** Skills the game says are owned, when fewer were found. */ missing: number };
+/** The end of the list has to be in the picture. Without it no mounts are counted, and the member types them. */
+export type FoundMounts = Pick<MountCount, "equipped" | "unknown" | "complete" | "sure"> & { counts: Record<Rarity, number | null> };
+export type Draft = { mounts: FoundMounts | null; found: Found[]; skills: FoundSkill[]; emptySlots: boolean; /** Skills the game says are owned, when fewer were found. */ missing: number };
 
 /** A shortened number stands for a range. A saved number inside it is the better one. */
 function within(saved: number | null, { value, shown }: Rounded): boolean {
@@ -25,6 +28,7 @@ export function gather(shots: Shot[], saved: Resources): Draft {
   const skills: FoundSkill[] = [];
   let emptySlots = false;
   let missing = 0;
+  let mounts: FoundMounts | null = null;
   shots.forEach((shot, from) => {
     for (const field of SHOT_FIELDS) {
       const read = (shot as Partial<Record<ShotField, Read | Rounded | null>>)[field];
@@ -35,6 +39,11 @@ export function gather(shots: Shot[], saved: Resources): Draft {
       found.set(field, { field, value: kept ? saved[field] : read.value, sure: read.sure, shown: rounded?.shown, kept, use: field !== "gems" });
     }
     if (shot.kind === "pets" && shot.emptySlots === MAX_HATCH_SLOTS) emptySlots = true;
+    // A picture of only part of the list doesn't undo a whole one.
+    if (shot.kind === "mounts" && !(mounts?.complete && !shot.mounts?.complete)) {
+      const { spare = {}, equipped = 0, unknown = 0, complete = false, sure = false } = shot.mounts ?? {};
+      mounts = { equipped, unknown, complete, sure, counts: Object.fromEntries(RARITIES.map((r) => [r, complete ? (spare[r] ?? 0) : null])) as FoundMounts["counts"] };
+    }
     if (shot.kind === "skills") {
       for (const { keySure, level, copies, ...skill } of shot.skills) {
         const next = { ...skill, from, level: level?.value ?? null, copies: copies?.value ?? null, sure: { key: keySure, level: level?.sure ?? false, copies: copies?.sure ?? false } };
@@ -45,7 +54,7 @@ export function gather(shots: Shot[], saved: Resources): Draft {
       if (shot.owned !== null) missing = shot.owned;
     }
   });
-  return { found: SHOT_FIELDS.flatMap((f) => found.get(f) ?? []), skills, emptySlots, missing: Math.max(0, missing && missing - skills.length) };
+  return { found: SHOT_FIELDS.flatMap((f) => found.get(f) ?? []), skills, mounts, emptySlots, missing: Math.max(0, missing && missing - skills.length) };
 }
 
 /** The changes to the form once the member has looked it over. Boxes left empty change nothing. */
@@ -57,6 +66,7 @@ export function fill(draft: Draft, r: Resources): Partial<Resources> {
     for (const { key, level, copies } of draft.skills) if (key) owned[key as SkillKey] = { level: level ?? owned[key].level, copies: copies ?? owned[key].copies };
     out.ownedSkills = owned;
   }
+  if (draft.mounts) out.mounts = Object.fromEntries(RARITIES.map((rarity) => [rarity, draft.mounts!.counts[rarity] ?? r.mounts[rarity]]));
   if (draft.emptySlots) Object.assign(out, { slots: [], slotCount: MAX_HATCH_SLOTS });
   return out;
 }
