@@ -109,7 +109,7 @@ function ResourceForm({ saved, updatedAt, reportedBy, other }: { saved: Resource
           <Section title="Hatched pets" note="Count single pets, not rows. Five make one inventory row. They score when merged, on Days 3 and 5." total={totalOf(r.pets)}>
             <ByRarity label="hatched pets" value={r.pets} onChange={(v) => set("pets", v)} />
           </Section>
-          <Section title="Mounts" note="Summons and merges score on Days 2 and 4." total={totalOf(r.mounts)}>
+          <Section title="Mounts" note="Summons and merges score on Days 2 and 4. Leave out the one you have equipped." total={totalOf(r.mounts)}>
             <div className="mb-6 grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3 [&_label]:min-h-7 [&_label]:items-end">
               <Stock {...parts} name="winders" label="Clock Winders available" icon="winders" />
               <Price label="Winders needed for 1 mount summon" hint={`The price now, not what you have. Blank counts as ${COSTS.windersPerMount}.`} max={COSTS.windersPerMount} value={r.windersPerMount} onChange={(v) => set("windersPerMount", v)} />

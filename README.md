@@ -54,5 +54,7 @@ All of it is checked on the server. Someone outside a clan gets "not found" for 
 Members can fill in the form from pictures of the main screen, the Skills and Pets tabs and the Mounts window.
 The pictures are read in the browser and never sent. Every number shows for checking first, and is marked when
 the letters weren't clear, two looks at the picture disagree, or a skill's price doesn't fit its level.
+Mounts are counted by the color of their tile, without the equipped one, but only when the whole list is in the picture.
+If the list may go on past its edge, no mounts are filled in and the member types them.
 **Keep real screenshots out of this repository:** they show the game's art and other players' names.
 The letters it compares with come from the font Baloo 2 (SIL Open Font License 1.1).

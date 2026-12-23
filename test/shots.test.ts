@@ -7,9 +7,10 @@ import { emptyResources, resourcesSchema } from "../shared/war/resources.js";
 
 /** Drawn by test/shots/make.ts. They stand in for real screenshots, which stay out of this repository. */
 const picture = (name: string) => PNG.sync.read(readFileSync(new URL(`shots/${name}.png`, import.meta.url)));
-const shots = {} as Record<"skills" | "skills-cut" | "pets" | "main" | "mounts", Shot>;
+const NAMES = ["skills", "skills-cut", "pets", "main", "mounts", "mounts-colors", "mounts-long", "mounts-full", "mounts-scrolled"] as const;
+const shots = {} as Record<(typeof NAMES)[number], Shot>;
 beforeAll(() => {
-  for (const name of ["skills", "skills-cut", "pets", "main", "mounts"] as const) shots[name] = readShot(picture(name))!;
+  for (const name of NAMES) shots[name] = readShot(picture(name))!;
 }, 60_000);
 
 describe("reading a screenshot", () => {
@@ -38,7 +39,13 @@ describe("reading a screenshot", () => {
     expect(shots.main).toMatchObject({ kind: "main", coins: { value: 2_050_000 }, gems: { value: 1_385 }, hammers: { value: 7_348 }, forgeLevel: { value: 19 }, forgeHoursLeft: { value: 33 } });
   });
   it("reads the Mounts window, not the main screen behind it", () => {
-    expect(shots.mounts).toEqual({ kind: "mounts", winders: { value: 8_250, rounded: true, shown: "8.25k", sure: true }, windersPerMount: expect.objectContaining({ value: 44 }) });
+    expect(shots.mounts).toEqual({ kind: "mounts", winders: { value: 8_250, rounded: true, shown: "8.25k", sure: true }, windersPerMount: expect.objectContaining({ value: 44 }), mounts: { spare: { common: 8 }, equipped: 1, unknown: 0, complete: true, sure: true } });
+  });
+  it("counts mounts of every color, and isn't sure of colors never seen in a real picture", () => {
+    expect(shots["mounts-colors"]).toMatchObject({ mounts: { spare: { common: 2, rare: 2, epic: 3, legendary: 1, ultimate: 2, mythic: 1 }, equipped: 1, unknown: 0, complete: true, sure: false } });
+  });
+  it.each(["mounts-long", "mounts-full", "mounts-scrolled"] as const)("knows that %s may not show every mount", (name) => {
+    expect(shots[name]).toMatchObject({ kind: "mounts", winders: { value: 8_250 }, windersPerMount: { value: 44 }, mounts: { complete: false } });
   });
   it("takes nothing from any other picture", () => {
     const { width, height, data } = picture("pets");
@@ -56,6 +63,19 @@ describe("filling in from screenshots", () => {
     expect(next.ownedSkills).toMatchObject({ meat: { level: 34, copies: 106 }, drone: { level: 3, copies: 1 }, bomb: { level: null } });
     expect(next.pets.epic).toBe(4);
     expect(next.gems).toBeNull();
+  });
+  it("fills in every mount to merge, and 0 for the colors that aren't there", () => {
+    const r = resourcesSchema.parse({ mounts: { common: 3, epic: 4 } });
+    expect(resourcesSchema.parse({ ...r, ...fill(gather([shots.mounts], r), r) }).mounts).toMatchObject({ common: 8, epic: 0, eternal: 0 });
+  });
+  it("fills in no mounts when the end of the list may be out of the picture", () => {
+    const r = resourcesSchema.parse({ mounts: { common: 3 } });
+    const draft = gather([shots["mounts-long"]], r);
+    expect(Object.values(draft.mounts!.counts).every((n) => n === null)).toBe(true);
+    expect(resourcesSchema.parse({ ...r, ...fill(draft, r) })).toMatchObject({ mounts: r.mounts, winders: 8_250 });
+    draft.mounts!.counts.rare = 40;
+    expect(resourcesSchema.parse({ ...r, ...fill(draft, r) }).mounts).toMatchObject({ common: 3, rare: 40, epic: null });
+    expect(gather([shots.mounts, shots["mounts-long"]], r).mounts).toMatchObject({ complete: true, counts: { common: 8 } });
   });
   it("keeps a saved number that the shortened one fits", () => {
     const draft = gather(all(), resourcesSchema.parse({ tickets: 72_431, coins: 2_100_000 }));

@@ -23,9 +23,12 @@ function hueRarity(r: number, g: number, b: number): Rarity | null {
   if (max < 225) return null;
   const hue = 60 * (max === r ? ((g - b) / (max - min) + 6) % 6 : max === g ? (b - r) / (max - min) + 2 : (r - g) / (max - min) + 4);
   if (hue < 12 || hue > 340) return "ultimate";
+  if (hue > 18 && hue < 42) return "heroic";
   if (hue > 50 && hue < 70) return "legendary";
+  if (hue > 74 && hue < 105) return "eternal";
   if (hue > 128 && hue < 160) return "epic";
   if (hue > 180 && hue < 215) return "rare";
+  if (hue > 219 && hue < 245) return "infinite";
   if (hue > 255 && hue < 315) return "mythic";
   return null;
 }

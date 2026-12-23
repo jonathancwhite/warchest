@@ -108,6 +108,7 @@ try {
   await page.getByLabel("Screenshots", { exact: true }).setInputFiles(["main", "skills", "pets", "mounts"].map((n) => fileURLToPath(new URL(`../shots/${n}.png`, import.meta.url))));
   await page.getByRole("button", { name: "Add another picture" }).waitFor({ timeout: 60_000 });
   check((await page.getByLabel("Meat level in the picture").inputValue()) === "34" && (await page.getByRole("dialog").getByLabel("Hammers").inputValue()) === "7,348", "screenshots are read on a phone");
+  check((await page.getByLabel("Common mounts in the picture").inputValue()) === "8", "and the mounts in them are counted");
   check(sent.length === 0, "and nothing is sent while they are");
 
   const names = await until(async () => (await call<string[]>("nobody", "GET", "/pictures")).body, (list) => list.length >= PICTURES.length, 120);

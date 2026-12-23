@@ -16,8 +16,8 @@ export function whiteness({ width, height, data }: Rgba): Grey {
   return { width, height, grey };
 }
 
-/** Every separate patch of white, as a box with its size in pixels. */
-function patches({ width, height, grey }: Grey, maxHeight: number, cut: number): (Box & { area: number })[] {
+/** Every separate patch at least this bright, as a box with its size in pixels. */
+export function patches({ width, height, grey }: Grey, maxHeight: number, cut: number): (Box & { area: number })[] {
   const seen = new Uint8Array(grey.length);
   const stack: number[] = [];
   const out: (Box & { area: number })[] = [];

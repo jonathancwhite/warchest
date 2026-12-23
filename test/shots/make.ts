@@ -13,6 +13,8 @@ const font = readFileSync(createRequire(import.meta.url).resolve("@fontsource/ba
 const at = (x: number, y: number, size: number, text: string, style = "") => `<b style="left:${x}px;top:${y}px;font-size:${size}px;${style}">${text}</b>`;
 const box = (x: number, y: number, w: number, h: number, style: string) => `<i style="left:${x - w / 2}px;top:${y - h / 2}px;width:${w}px;height:${h}px;${style}"></i>`;
 const COLOR = { common: "#f1f1f1", rare: "#5dd8ff", epic: "#5dff8a", legendary: "#fcff5d" };
+/** Never seen in a real picture, so these are guesses. */
+const GUESSED = { ultimate: "#ff6b6b", mythic: "#d86bff" };
 const dark = "color:#000;-webkit-text-stroke:0";
 const pill = (x: number, y: number, text: string) => box(x, y, 78, 21, "background:#666;border:2px solid #000;border-radius:8px") + at(x + 8, y, 13, text);
 const summon = (y: number, times: string, price: string) =>
@@ -36,15 +38,30 @@ const main = (dim = "") =>
   box(195, 665, 94, 48, "background:#aaa;border:1.5px solid #888") + at(203, 677, 13, "7348") +
   box(286, 654, 75, 42, "background:#00a2ff;border:2px solid #000;border-radius:5px") + at(286, 643, 10, "Forge") + at(286, 657, 14, "Level 19") + at(286, 684, 10, "1d 9h", dark) +
   box(195, 715, 390, 44, "background:#c2c2c2") + at(230, 709, 10, "Hello all 12", "-webkit-text-stroke:0") + "</div>";
-const mounts = main("filter:brightness(.4)") + box(195, 440, 358, 520, "background:#fff;border:2px solid #000;border-radius:5px") + at(195, 203, 19, "Mounts") + pill(195, 233, "8.25k") +
-  [12, 1, 1].map((level, n) => box(62 + n * 66, 282, 45, 45, "background:#f1f1f1;border:1.5px solid #000;border-radius:5px") + at(62 + n * 66, 309, 13, `Lv. ${level}`)).join("") + summon(605, "x1", "44");
+type Mount = [rarity: keyof typeof COLOR | keyof typeof GUESSED, level: number];
+/** The list scrolls between the winders and the button, and its edges cut off whatever is past them. The first mount is the equipped one. */
+const mounts = (list: Mount[], scrolled = 0) =>
+  main("filter:brightness(.4)") + box(195, 440, 358, 520, "background:#fff;border:2px solid #000;border-radius:5px") + at(195, 203, 19, "Mounts") + pill(195, 233, "8.25k") +
+  `<div style="position:absolute;left:0;top:246px;width:390px;height:315px;overflow:hidden">` +
+  list.map(([rarity, level], n) => {
+    const [x, y] = [62 + (n % 5) * 66.5, 36.5 + Math.floor(n / 5) * 66.5 - scrolled];
+    const tile = box(x, y, 46, 46, `background:${{ ...COLOR, ...GUESSED }[rarity]};border:2px solid #000;border-radius:6px;${n ? "" : "opacity:.4"}`);
+    // A drawing as dark as some of the game's, right up to the edge.
+    const art = n % 3 === 2 ? box(x - 3, y + 6, 36, 30, "background:#333;border:1.5px solid #000") : box(x, y, 34, 14, "background:#a54;border:1.5px solid #000;border-radius:50%");
+    return tile + (n ? art : box(x, y, 50, 15, "background:#444;border:2px solid #000;border-radius:8px") + at(x, y, 9, "Equipped")) + at(x, y + 27, 13, `Lv. ${level}`);
+  }).join("") + "</div>" + summon(605, "x1", "44");
+const many = (count: number): Mount[] => Array.from({ length: count }, (_, n) => [n < 6 ? "epic" : n < 14 ? "rare" : "common", n ? 1 : 37]);
 
 const SCREENS = {
   skills: skillsTab("72.4k", "11/18", [["common", 34, "106/8"], ["common", 30, "58/8"], ["common", 27, "90/7"], ["rare", 16, "35/5"], ["rare", 24, "72/6"], ["rare", 9, "14/3"], ["epic", 4, "20/2"], ["epic", 7, "13/3"], ["epic", 5, "60/2"], ["legendary", 1, "2/2"], ["legendary", 2, "0/2"]]),
   "skills-cut": skillsTab("950", "4/18", [["common", 11, "41/4"], ["common", 6, "28/7"], ["common", 3, "9/2"], ["rare", 1, "7/2"]], "x15", "546"),
   pets,
   main: main(),
-  mounts,
+  mounts: mounts([["common", 37], ...Array<Mount>(8).fill(["common", 1])]),
+  "mounts-colors": mounts([["legendary", 52], ["mythic", 1], ["ultimate", 4], ["ultimate", 1], ["legendary", 1], ["epic", 1], ["epic", 12], ["epic", 1], ["rare", 1], ["rare", 1], ["common", 1], ["common", 1]]),
+  "mounts-long": mounts(many(32)),
+  "mounts-full": mounts(many(20)),
+  "mounts-scrolled": mounts(many(23), 90),
 };
 
 const browser = await browserType.launch({ executablePath: await chromium.executablePath(), args: chromium.args.filter((a) => a !== "--single-process"), headless: true });
