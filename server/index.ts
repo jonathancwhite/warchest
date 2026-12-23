@@ -11,9 +11,9 @@ const pool = createPool();
 const ran = await migrate(pool);
 if (ran.length) console.log(`Applied ${ran.join(", ")}`);
 // Without these two, nothing about the game's data shows on the site and nothing is read.
-const { GAME_CLAN_URL, GAME_PLAYER_URL } = process.env;
+const { GAME_CLAN_URL, GAME_PLAYER_URL, GAME_LINEUP_URL } = process.env;
 const store = pgGameStore(pool);
-const lookup = GAME_CLAN_URL && GAME_PLAYER_URL ? createLookup({ store, connector: recordsConnector({ clan: GAME_CLAN_URL, player: GAME_PLAYER_URL }) }) : undefined;
+const lookup = GAME_CLAN_URL && GAME_PLAYER_URL ? createLookup({ store, lineups: Boolean(GAME_LINEUP_URL), connector: recordsConnector({ clan: GAME_CLAN_URL, player: GAME_PLAYER_URL, lineup: GAME_LINEUP_URL }) }) : undefined;
 const stopReading = lookup?.start();
 const { pictures, save } = await pgPictures(pool);
 const port = Number(process.env.PORT ?? 8991);

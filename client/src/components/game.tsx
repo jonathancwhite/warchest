@@ -15,11 +15,11 @@ import { useGameClan, useGamePlayer, useSend } from "@/lib/api";
 import { useNow } from "@/lib/time";
 import { ago, compact } from "@/lib/utils";
 
-const Busy = ({ children }: { children: React.ReactNode }) => (
+export const Busy = ({ children }: { children: React.ReactNode }) => (
   <span className="flex items-center gap-2" role="status"><LoaderCircle className="size-3.5 animate-spin" /> {children}</span>
 );
 
-const Source = ({ children = "forgemaster.pro" }: { children?: React.ReactNode }) => (
+export const Source = ({ children = "forgemaster.pro" }: { children?: React.ReactNode }) => (
   <a href="https://forgemaster.pro" target="_blank" rel="noreferrer" className="hover:text-foreground underline underline-offset-4">{children}</a>
 );
 /** Both ages: theirs, which is how old the numbers are, and ours. */
@@ -28,7 +28,7 @@ function Freshness({ of }: { of: { asOf: string | null; readAt: string } }) {
   return <span>From <Source />{of.asOf && `, where it was updated ${ago(of.asOf, +now)}`}. Copied here {ago(of.readAt, +now)}.</span>;
 }
 
-const STUCK = "forgemaster.pro isn't answering right now. This updates by itself once it does.";
+export const STUCK = "forgemaster.pro isn't answering right now. This updates by itself once it does.";
 
 function TieClan({ path }: { path: string }) {
   const [link, setLink] = useState("");

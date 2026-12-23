@@ -1,7 +1,7 @@
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { GameBusy, GameNotFound, GameUnreadable, type GameConnector } from "../server/game/connector.js";
-import { memoryGameStore, pgGameStore, type GameStore } from "../server/game/gameStore.js";
+import { memoryGameStore, pgGameStore, type GameStore, type Ties } from "../server/game/gameStore.js";
 import { ALLOWED_PER_MINUTE, createLookup, FRESH, NEW_RECORDS, READS } from "../server/game/lookup.js";
 import { recordsConnector } from "../server/game/records.js";
 import { migrate } from "../server/migrate.js";
@@ -15,7 +15,7 @@ afterAll(() => pool?.end());
 const START = Date.parse("2026-12-23T18:00:00Z");
 let clock = START;
 const now = () => new Date(clock);
-let watched: { clans: string[]; players: string[] };
+let watched: Ties;
 const stores: [string, () => Promise<GameStore>][] = [["memory", async () => memoryGameStore(now, () => watched)]];
 if (pool)
   stores.push([
@@ -55,7 +55,7 @@ describe.each(stores)("game lookup (%s)", (_name, makeStore) => {
   let game: ReturnType<typeof standIn>;
   beforeEach(async () => {
     clock = START;
-    watched = { clans: [], players: [] };
+    watched = { clans: [], players: [], lineups: [] };
     store = await makeStore();
     game = standIn();
   });
@@ -149,7 +149,7 @@ describe.each(stores)("game lookup (%s)", (_name, makeStore) => {
 
   it("puts someone who is waiting ahead of upkeep, and keeps room for them", async () => {
     const s = server();
-    watched = { clans: ["x", "y", "z"], players: ["x", "y", "z"].flatMap(playersOf) };
+    watched = { clans: ["x", "y", "z"], players: ["x", "y", "z"].flatMap(playersOf), lineups: [] };
     await s.upkeep();
     await run([s], 50_000);
     const upkeep = game.reads.length;
@@ -198,11 +198,33 @@ describe.each(stores)("game lookup (%s)", (_name, makeStore) => {
     await run([s], 3 * 3_600_000);
     expect(game.reads).toHaveLength(5);
     expect((await store.copies("player", ["p"]))[0]?.data?.name).toBe("Old");
+  }, 30_000);
+
+  it("takes one thing at a time, however short the line is", async () => {
+    // What Postgres knows about the table decides how it runs the query. With one row it used to lock the whole line.
+    await store.enqueue("lineup", ["a"], 0);
+    await pool?.query("VACUUM ANALYZE game_jobs");
+    await store.enqueue("lineup", ["b", "c"], 0);
+    const taken = [];
+    for (let job; (job = await store.take(90_000)); ) taken.push(job.id);
+    expect(taken).toEqual(["a", "b", "c"]);
   });
+
+  it("reads both clans of a battle with one read each, within the same limit", async () => {
+    const servers = [server(), server()];
+    await servers[0]!.clan("a", playersOf("a"));
+    expect(await servers[0]!.battle(["a", "b"])).toMatchObject({ copies: [], waiting: expect.arrayContaining(["a", "b"]) });
+    await servers[1]!.battle(["a", "b"]);
+    await run(servers, 3 * 60_000);
+    expect(game.reads.map((r) => r.what).filter((w) => w.startsWith("lineup"))).toHaveLength(2);
+    expect(busiest(game.reads)).toBeLessThanOrEqual(READS.limit);
+    expect(await servers[1]!.battle(["a", "b"])).toMatchObject({ waiting: [], copies: { length: 2 } });
+  }, 30_000);
 
   it("stops reading for a clan that is gone", async () => {
     const s = server();
     await s.clan("a", ["a-1", "a-2"]);
+    await s.battle(["a", "b"]);
     await pool?.query("DELETE FROM clans");
     const kept = _name === "postgres" ? pgGameStore(pool!, now) : store;
     await kept.tidy();
@@ -226,7 +248,7 @@ describe("reading records", () => {
   const asked: { url: string; headers: Record<string, string> }[] = [];
   beforeEach(() => void asked.splice(0));
   const source = (body: unknown, status = 200, headers: Record<string, string> = { "content-type": "application/json" }) =>
-    recordsConnector({ clan: "http://source.test/c/{key}.json", player: "http://source.test/p/{key}.json" }, (async (url: string, init: RequestInit) => {
+    recordsConnector({ clan: "http://source.test/c/{key}.json", player: "http://source.test/p/{key}.json", lineup: "http://source.test/l/{key}.json" }, (async (url: string, init: RequestInit) => {
       asked.push({ url, headers: init.headers as Record<string, string> });
       return new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers });
     }) as typeof fetch);
@@ -247,6 +269,16 @@ describe("reading records", () => {
       skills: [{ key: "arrowRain", name: "Arrow Rain", level: 3 }, { key: "cannonBarrage", name: "Cannon Barrage", level: 1 }, { key: null, name: "Something New", level: 5 }],
     });
     expect(await source({ name: "Bare" }).read("player", "p", signal)).toEqual({ name: "Bare", forgeLevel: null, asOf: null, skills: [] });
+  });
+  it("reads a whole clan's fighters, with war tech and members nobody has seen", async () => {
+    const stats = { AttackSpeed: 1.2, CriticalChance: 0.5, AttackRange: 3, MoveSpeed: 1, SomethingNew: 9, BlockChance: "?" };
+    const members = [["aa", "Quill", 9e15, "9_Weapon_4", 3e14, 2e15, stats, 1, []], ["ab", "Rook", 4e15, "9_Weapon_3", 1e14, 8e14, {}], ["ac", "Finch", 7e14, null], "?"];
+    const { fighters, ...rest } = await source({ name: "Ember", server: 12, n: 5, war: [52, 51], war_at: "2026-12-23T12:00:00+00:00", members, others: [5e14], at: "2026-12-23T09:00:00+00:00" }).read("lineup", "c", signal);
+    expect(rest).toEqual({ name: "Ember", server: 12, members: 5, others: [5e14, 7e14], war: { damage: 52, health: 51 }, techAsOf: "2026-12-23T12:00:00.000Z", asOf: "2026-12-23T09:00:00.000Z" });
+    expect(fighters).toHaveLength(2);
+    expect(fighters[0]).toMatchObject({ name: "Quill", ranged: true, attackSpeed: 1.2, critChance: 0.5, range: 3, blockChance: 0 });
+    expect(fighters[1]).toMatchObject({ name: "Rook", ranged: false, attackSpeed: 0 });
+    expect(await source({ name: "Bare", n: 0, war: null, members: [] }).read("lineup", "c", signal)).toMatchObject({ war: null, asOf: null, others: [] });
   });
   it("tells missing, hidden, busy, unreadable and broken apart", async () => {
     await expect(source({}, 404).read("player", "p", signal)).rejects.toBeInstanceOf(GameNotFound);

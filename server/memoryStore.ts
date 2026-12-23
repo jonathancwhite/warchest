@@ -1,11 +1,12 @@
 import type { Role } from "../shared/api.js";
+import { WAR_OVER_MS, type Ties } from "./game/gameStore.js";
 import type { ClanRow, InviteRow, MemberRow, PlanRow, ResourceRow, Store, WarRow } from "./store.js";
 
 const id = () => crypto.randomUUID();
 const copy = <T>(value: T): T => structuredClone(value);
 
 /** Keeps everything in memory. For the demo and for quick tests, never for real clans. */
-export function memoryStore(clock: () => Date = () => new Date()): Store & { gameTies(): { clans: string[]; players: string[] } } {
+export function memoryStore(clock: () => Date = () => new Date()): Store & { gameTies(): Ties } {
   const clans = new Map<string, ClanRow>();
   const members = new Map<string, MemberRow>();
   const invites = new Map<string, InviteRow>();
@@ -121,7 +122,11 @@ export function memoryStore(clock: () => Date = () => new Date()): Store & { gam
       }
       return "ok";
     },
-    gameTies: () => ({ clans: [...clans.values()].flatMap((c) => c.gameId ?? []), players: [...members.values()].flatMap((m) => m.gameId ?? []) }),
+    gameTies: () => ({
+      clans: [...clans.values()].flatMap((c) => c.gameId ?? []),
+      players: [...members.values()].flatMap((m) => m.gameId ?? []),
+      lineups: [...wars].flatMap(([key, war]) => (war.opponentGameId && Date.parse(war.start) > +clock() - WAR_OVER_MS ? [war.opponentGameId, clans.get(key.split("/")[0]!)?.gameId ?? []].flat() : [])),
+    }),
 
     async resources(clanId) {
       return copy(inClan(clanId).flatMap((m) => resources.get(m.id) ?? []));
@@ -152,7 +157,17 @@ export function memoryStore(clock: () => Date = () => new Date()): Store & { gam
       return copy(wars.get(`${clanId}/${start}`) ?? null);
     },
     async saveWar(clanId, war) {
-      wars.set(`${clanId}/${war.start}`, { ...copy(war), updatedAt: clock() });
+      const key = `${clanId}/${war.start}`;
+      wars.set(key, { ...copy(war), opponentGameId: wars.get(key)?.opponentGameId ?? null, updatedAt: clock() });
+    },
+    async linkOpponent(clanId, start, gameId) {
+      const key = `${clanId}/${start}`;
+      const war = wars.get(key) ?? { start, opponent: "", opponentGameId: null, days: {}, updatedAt: clock() };
+      wars.set(key, { ...war, opponent: gameId === null ? war.opponent : "", opponentGameId: gameId });
+    },
+    async nameOpponent(clanId, start, name) {
+      const war = wars.get(`${clanId}/${start}`);
+      if (war) war.opponent ||= name;
     },
     async plans(clanId, start) {
       return copy([...plans].filter(([key]) => key.startsWith(`${clanId}/${start}/`)).map(([, plan]) => plan).sort((a, b) => a.day - b.day));

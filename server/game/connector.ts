@@ -1,6 +1,7 @@
+import type { Fighter } from "../../shared/war/brawl.js";
 import type { SkillKey } from "../../shared/war/data.js";
 
-export type GameKind = "clan" | "player";
+export type GameKind = "clan" | "player" | "lineup";
 /** A clan as the source has it. Anything it doesn't say is null. */
 export interface GameClan {
   name: string;
@@ -19,7 +20,20 @@ export interface GamePlayer {
   skills: { key: SkillKey | null; name: string; level: number }[];
   asOf: string | null;
 }
-export type GameData = { clan: GameClan; player: GamePlayer };
+/** Everyone in a clan as they'd fight in the brawl, in one read. */
+export interface GameLineup {
+  name: string;
+  server: number | null;
+  members: number;
+  fighters: (Fighter & { name: string })[];
+  /** Power of members the source shows no build for. */
+  others: number[];
+  /** Clan War Damage and Clan War Health, each level +100%. Null when the source hasn't seen them. */
+  war: { damage: number; health: number } | null;
+  techAsOf: string | null;
+  asOf: string | null;
+}
+export type GameData = { clan: GameClan; player: GamePlayer; lineup: GameLineup };
 
 /**
  * The one door to the outside. Everything else here works on saved copies.

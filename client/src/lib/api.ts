@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { ClanDetail, GameClanView, GamePlayerView, Invite, Me, MemberResources, Plan, War } from "@shared/api";
+import type { BattleView, ClanDetail, GameClanView, GamePlayerView, Invite, Me, MemberResources, Plan, War } from "@shared/api";
 
 /** The demo swaps these for an in-page copy of the server. */
 export const runtime = {
@@ -54,6 +54,8 @@ export const useGamePlayer = (clanId: string, memberId: string) =>
   useQuery({ queryKey: clanKey(clanId, "game", memberId), queryFn: () => api<GamePlayerView>(`/clans/${clanId}/game/members/${memberId}`), refetchInterval: pace });
 export const useWar = (clanId: string, start: string) =>
   useQuery({ queryKey: clanKey(clanId, "war", start), queryFn: () => api<War>(`/clans/${clanId}/wars/${start}`), refetchInterval: 60_000 });
+export const useBattle = (clanId: string, start: string) =>
+  useQuery({ queryKey: clanKey(clanId, "battle", start), queryFn: () => api<BattleView>(`/clans/${clanId}/wars/${start}/battle`), refetchInterval: pace });
 export const usePlans = (clanId: string, start: string) =>
   useQuery({ queryKey: clanKey(clanId, "plans", start), queryFn: () => api<Plan[]>(`/clans/${clanId}/wars/${start}/plans`), refetchInterval: 60_000 });
 export const useInvites = (clanId: string) =>

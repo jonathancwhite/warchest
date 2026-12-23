@@ -10,13 +10,16 @@ on:
       clan:
         description: Key of a clan on forgemaster.pro to try the lookup with (kept out of the log)
         required: false
+      rival:
+        description: Key of a second clan there, to try the clan battle prediction with (kept out of the log)
+        required: false
 
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - run: jq -r '.inputs.clan // empty | "::add-mask::\(.)"' "$GITHUB_EVENT_PATH"
+      - run: jq -r '.inputs.clan, .inputs.rival | select(. != null and . != "") | "::add-mask::\(.)"' "$GITHUB_EVENT_PATH"
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4

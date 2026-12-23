@@ -3,10 +3,11 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { addSampleClan, SAMPLE_PEOPLE, type SampleCall } from "@shared/sample";
+import { warStart } from "@shared/war/calendar";
 import { createApp } from "../../server/app";
 import { memoryGameStore } from "../../server/game/gameStore";
 import { createLookup } from "../../server/game/lookup";
-import { SAMPLE_CLAN, sampleConnector } from "../../server/game/sample";
+import { SAMPLE_CLAN, SAMPLE_RIVAL, sampleConnector } from "../../server/game/sample";
 import { memoryStore } from "../../server/memoryStore";
 import { App } from "./App";
 import { runtime } from "./lib/api";
@@ -91,4 +92,5 @@ function Demo({ clanId }: { clanId: string }) {
 const clanId = await addSampleClan(call, new Date(), (at) => (clock = at));
 clock = null;
 await call("leader", "PUT", `/clans/${clanId}/game`, { id: SAMPLE_CLAN });
+await call("leader", "PUT", `/clans/${clanId}/wars/${warStart(new Date())}/battle`, { id: SAMPLE_RIVAL });
 createRoot(document.getElementById("root")!).render(<Demo clanId={clanId} />);

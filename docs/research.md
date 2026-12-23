@@ -21,7 +21,7 @@ Could not read: four more Turmoil pull requests (the fetch service was at its li
 - Starts Tuesday 00:00 UTC. The day changes at 00:00 UTC (6 PM Central in winter, 7 PM in summer).
 - Day 1 is worth 1 victory point, Days 2 to 5 are worth 2 each, Day 6 is worth 4. 7 of 13 wins the war.
 - The clan with more war points that day takes all of that day's victory points.
-- Day 6 (Sunday) is fighting: 5 tickets each, up to 50 points per rival beaten, 1,000 for the brawl. Resources do not help.
+- Day 6 (Sunday) is fighting: 5 tickets each, up to 50 points per rival beaten, 1,000 for the brawl. Resources do not help. The brawl has [its own page](clan-battle.md).
 - Day 7 (Monday) is for claiming rewards.
 - Up to 50 members. Someone who joins mid-war cannot take part until the next one. Leaving mid-war takes that day's points away from the clan.
 

@@ -7,7 +7,7 @@ export function cn(...inputs: ClassValue[]) {
 
 const compactFormat = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 3 });
 /** 1,234,567 as "1.23M", the way the game writes big numbers. */
-export const compact = (n: number) => compactFormat.format(n);
+export const compact = (n: number) => (n < 999.5e12 ? compactFormat.format(n) : `${compactFormat.format(n / 1e15)}q`);
 export const full = (n: number) => Math.round(n).toLocaleString("en-US");
 
 /** Reads "12,500", "12.5k", "1.2m" or "3b". Null when it isn't a number. */
