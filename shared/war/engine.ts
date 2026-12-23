@@ -8,17 +8,19 @@ import {
   GEMS_PER_HOUR,
   HATCH_HOURS,
   LEVELS_PER_NODE,
+  MAX_SKILL_LEVEL,
   POINTS,
   RARITIES,
   RESOURCE_DAYS,
-  SKILL_RARITIES,
+  SKILLS,
   TECH_TIERS,
+  skillCost,
   type ActionKey,
   type Rarity,
   type ResourceDay,
   type WarDay,
 } from "./data.js";
-import { totalOf, type ResourceGroup, type Resources } from "./resources.js";
+import { oldSkillTotals, totalOf, type ResourceGroup, type Resources } from "./resources.js";
 
 /** Levels of the clan's "war points from ..." and "Clan War Day N" nodes. */
 export interface ClanTech {
@@ -76,12 +78,28 @@ export function forgePointsPerItem(level: number): number {
   return (one + two * 2 + (100 - one - two) * 3) / 100;
 }
 
-/** Upgrades the copies on hand can pay for. A rarity with no price given counts as none. */
-export const skillUpgrades = (r: Resources): number =>
-  SKILL_RARITIES.reduce((sum, rarity) => {
+/** Spends a skill's copies level by level. The price goes up on the way. */
+export function levelUp(level: number, copies: number): { upgrades: number; level: number; left: number } {
+  let to = level;
+  let left = copies;
+  while (to < MAX_SKILL_LEVEL && left >= skillCost(to)) {
+    left -= skillCost(to);
+    to += 1;
+  }
+  return { upgrades: to - level, level: to, left };
+}
+
+/** Skill upgrades the copies on hand can pay for. A skill with no level given counts as none. */
+export function skillUpgrades(r: Resources): number {
+  const owned = SKILLS.reduce((sum, { key }) => {
+    const { level, copies } = r.ownedSkills[key];
+    return sum + (level && copies ? levelUp(level, copies).upgrades : 0);
+  }, 0);
+  return oldSkillTotals(r).reduce((sum, rarity) => {
     const { count, copies } = r.skills[rarity];
     return sum + (count && copies ? Math.floor(count / copies) : 0);
-  }, 0);
+  }, owned);
+}
 
 /** Vials, hours and gems for an average level in a tier, after the member's own tech. */
 export function techUpgradeCost(tier: number, tech: Resources["tech"]) {

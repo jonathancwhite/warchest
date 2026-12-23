@@ -294,7 +294,6 @@ function MemberRow({ row, checked, onCheck, now, day }: { day: ResourceDay; row:
 
 function Fine({ day }: { day: ResourceDay }) {
   const notes = [
-    (day === 1 || day === 3) && UNCONFIRMED.skillUpgrades,
     (day === 2 || day === 4) && UNCONFIRMED.extraMountsScore,
     (day === 3 || day === 5) && UNCONFIRMED.hatchThenMerge,
     (day === 2 || day === 5) && "Tech counts only what vials and gems can finish by then, at the average price of the member's tier.",

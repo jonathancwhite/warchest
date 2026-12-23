@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { clanBoost, forgePointsPerItem, planSnipe, pointsNeeded, scoreMember, techUpgradeCost, type ClanTech } from "../shared/war/engine.js";
-import { ACTION_KEYS, FORGE_POINT_SHARE, FORGE_UPGRADES, HATCH_HOURS, POINTS, RARITIES, RESOURCE_DAYS, VICTORY_POINTS } from "../shared/war/data.js";
-import { leftBlank, resourcesSchema, totalOf } from "../shared/war/resources.js";
+import { clanBoost, forgePointsPerItem, levelUp, planSnipe, pointsNeeded, scoreMember, techUpgradeCost, type ClanTech } from "../shared/war/engine.js";
+import { ACTION_KEYS, FORGE_POINT_SHARE, FORGE_UPGRADES, HATCH_HOURS, POINTS, RARITIES, RESOURCE_DAYS, skillCost, SKILLS, VICTORY_POINTS } from "../shared/war/data.js";
+import { leftBlank, oldSkillTotals, resourcesSchema, skillTotal, totalOf } from "../shared/war/resources.js";
 
 const have = (input: Record<string, unknown>) => resourcesSchema.parse({ keys: 0, ...input });
 const points = (r: ReturnType<typeof have>, day: 1 | 2 | 3 | 4 | 5, action: string, extra = {}) =>
@@ -127,7 +127,45 @@ describe("skills", () => {
     expect(points(have({ tickets: 200 }), 1, "skillSummon")).toBe(625);
     expect(points(have({ tickets: 200, ticketsPer5: 160 }), 1, "skillSummon")).toBe(6 * 125);
   });
-  it("counts the upgrades each rarity's copies can pay for", () => {
+  it("has the game's 18 skills, three a rarity, and nine more after the third ascension", () => {
+    expect(SKILLS).toHaveLength(27);
+    expect(SKILLS.slice(0, 18).map((s) => s.rarity)).not.toContain("heroic");
+    for (const rarity of RARITIES) expect(SKILLS.filter((s) => s.rarity === rarity)).toHaveLength(3);
+    expect(new Set(SKILLS.map((s) => s.key)).size).toBe(27);
+  });
+  /** A player's Skills tab, Dec 23, 2026: level, copies held, and the price the game shows. */
+  const tab = [
+    ["meat", 29, 43, 7, 5], ["arrows", 31, 44, 8, 5], ["shout", 28, 33, 7, 4], ["shuriken", 11, 69, 4, 14], ["berserk", 11, 77, 4, 15],
+    ["cannonBarrage", 12, 57, 4, 11], ["thorns", 1, 9, 2, 4], ["buff", 2, 4, 2, 2], ["arrowRain", 3, 8, 2, 3],
+  ] as const;
+  it.each(tab)("%s at level %i with %i copies costs %i and goes up %i levels", (_key, level, copies, cost, upgrades) => {
+    expect(skillCost(level)).toBe(cost);
+    expect(levelUp(level, copies).upgrades).toBe(upgrades);
+  });
+  it("adds that tab up to 63 upgrades and 7,875 points", () => {
+    const r = have({ ownedSkills: Object.fromEntries(tab.map(([key, level, copies]) => [key, { level, copies }])) });
+    expect(skillTotal(r)).toBe(344);
+    expect(points(r, 1, "skillUpgrade")).toBe(7_875);
+    expect(points(r, 5, "skillUpgrade")).toBe(0);
+  });
+  it("matches the published total of 688 copies from level 1 to 100, and stops there", () => {
+    expect(levelUp(1, 687)).toMatchObject({ level: 99 });
+    expect(levelUp(1, 688)).toEqual({ level: 100, upgrades: 99, left: 0 });
+    expect(levelUp(100, 500)).toEqual({ level: 100, upgrades: 0, left: 500 });
+  });
+  it("counts an old total by rarity only until a skill of that rarity is filled in", () => {
+    const skills = { common: { count: 80, copies: 8 }, rare: { count: 40, copies: 4 } };
+    const r = have({ skills, ownedSkills: { meat: { level: 30, copies: 16 } } });
+    expect(oldSkillTotals(r)).toEqual(["rare"]);
+    expect(points(r, 1, "skillUpgrade")).toBe((2 + 10) * 125);
+    expect(skillTotal(r)).toBe(56);
+  });
+  it("counts copies with no level as nothing", () => {
+    const r = have({ ownedSkills: { meat: { copies: 500 } } });
+    expect(points(r, 1, "skillUpgrade")).toBe(0);
+    expect(leftBlank(r)).toContain("skillUpgrades");
+  });
+  it("counts the upgrades an old total can pay for", () => {
     const r = have({ skills: { common: { count: 48, copies: 8 }, epic: { count: 14, copies: 5 }, mythic: { count: 9 }, rare: { copies: 3 } } });
     // 6 common and 2 epic. Mythic has no upgrade cost, so it counts as none.
     expect(points(r, 1, "skillUpgrade")).toBe(8 * 125);

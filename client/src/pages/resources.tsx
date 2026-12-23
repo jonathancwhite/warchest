@@ -4,11 +4,11 @@ import { Navigate, useNavigate, useParams } from "react-router";
 import { useBlocker } from "@/lib/blocker";
 import { dayMiddle, dayWindow, hoursBetween, warDayNumber, warStart } from "@shared/war/calendar";
 import {
-  COSTS, FORGE_ASCENSION_GATE, MAX_FORGE_LEVEL, PERSONAL_TECH, PERSONAL_TECH_KEYS, RARITIES, RESOURCE_DAYS, SKILL_COPIES, SKILL_RARITIES, TECH_TIERS,
-  type PersonalTechKey, type Rarity, type ResourceDay,
+  COSTS, FORGE_ASCENSION_GATE, MAX_FORGE_LEVEL, MAX_SKILL_LEVEL, PERSONAL_TECH, PERSONAL_TECH_KEYS, POINTS, RARITIES, RESOURCE_DAYS, skillCost, SKILLS, TECH_TIERS,
+  type PersonalTechKey, type Rarity, type ResourceDay, type SkillKey,
 } from "@shared/war/data";
-import { scoreMember, skillUpgrades } from "@shared/war/engine";
-import { totalOf, type ResourceGroup, type Resources } from "@shared/war/resources";
+import { levelUp, scoreMember, skillUpgrades } from "@shared/war/engine";
+import { oldSkillTotals, skillTotal, totalOf, type ResourceGroup, type Resources } from "@shared/war/resources";
 import { Field, GROUP_ICON, Loading, NumberInput, PageHeader, Problem, RARITY_DOT, rarityName, StockInput } from "@/components/bits";
 import { useCurrentClan } from "@/components/shell";
 import { Button } from "@/components/ui/button";
@@ -229,33 +229,55 @@ function ByRarity({ label, value, onChange, per = 1 }: { label: string; value: C
   );
 }
 
+/** Laid out like the game's Skills tab: a level, and copies over the price of the next level. */
 function Skills({ r, set }: Part) {
-  const change = (rarity: (typeof SKILL_RARITIES)[number], patch: Partial<Resources["skills"]["common"]>) => set("skills", { ...r.skills, [rarity]: { ...r.skills[rarity], ...patch } });
+  const [more, setMore] = useState(() => SKILLS.slice(18).some((s) => r.ownedSkills[s.key].level !== null));
+  const change = (key: SkillKey, patch: Partial<Resources["ownedSkills"]["meat"]>) => set("ownedSkills", { ...r.ownedSkills, [key]: { ...r.ownedSkills[key], ...patch } });
   const upgrades = skillUpgrades(r);
+  const old = oldSkillTotals(r);
+  const groups = RARITIES.slice(0, more ? 9 : 6).map((rarity) => ({ rarity, skills: SKILLS.filter((s) => s.rarity === rarity) }));
   return (
-    <Section title="Skills" note="Summons and upgrades score on Days 1 and 3.">
+    <Section title="Skills" note="Summons and upgrades score on Days 1 and 3." total={skillTotal(r)}>
       <div className="mb-6 grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3 [&_label]:min-h-7 [&_label]:items-end">
         <Stock r={r} set={set} name="tickets" label="Skill tickets available" icon="tickets" />
         <Price label="Tickets needed for 5 skill summons" hint={`The price now, not what you have. Blank counts as ${COSTS.ticketsPer5Skills}.`} max={COSTS.ticketsPer5Skills} value={r.ticketsPer5} onChange={(v) => set("ticketsPer5", v)} />
       </div>
-      <div className="grid gap-x-8 gap-y-3 md:grid-cols-2">
-        {[0, 1].map((n) => (
-          <div key={n} className={cn("text-muted-foreground grid-cols-[1fr_5rem_5.5rem] gap-3 text-xs", n === 0 ? "grid" : "hidden md:grid")}><span>Rarity</span><span>You have</span><span>Upgrade cost</span></div>
-        ))}
-        {SKILL_RARITIES.map((rarity) => (
-          <div key={rarity} className="grid grid-cols-[1fr_5rem_5.5rem] items-center gap-3">
-            <span className="flex min-w-0 items-center gap-2 text-sm"><span className={cn("size-2.5 shrink-0 rounded-full", RARITY_DOT[rarity])} /><span className="truncate">{rarityName(rarity)}</span></span>
-            <StockInput aria-label={`${rarityName(rarity)} skills`} placeholder="–" max={999_999} value={r.skills[rarity].count} onChange={(count) => change(rarity, { count })} />
-            <NativeSelect aria-label={`${rarityName(rarity)} skill upgrade cost (copies)`} value={r.skills[rarity].copies ?? ""} onChange={(e) => change(rarity, { copies: Number(e.target.value) || null })}>
-              <option value="">?</option>
-              {SKILL_COPIES.map((n) => <option key={n} value={n}>{n}</option>)}
-            </NativeSelect>
+      <p className="text-muted-foreground mb-5 text-sm text-pretty">Copy these from the Skills tab in the game: the level, and the number before the "/". Skip skills you don't have.</p>
+      <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">
+        {groups.map(({ rarity, skills }) => (
+          <div key={rarity} role="group" aria-label={`${rarityName(rarity)} skills`}>
+            <div className="text-muted-foreground mb-2 grid grid-cols-[1fr_4rem_6rem] items-center gap-2.5 text-xs">
+              <span className="text-foreground flex items-center gap-2 text-sm font-medium"><span className={cn("size-2.5 rounded-full", RARITY_DOT[rarity])} />{rarityName(rarity)}</span>
+              <span>Level</span>
+              <span>Copies</span>
+            </div>
+            <ul className="space-y-2">
+              {skills.map(({ key, name }) => {
+                const { level, copies } = r.ownedSkills[key];
+                const next = level && copies !== null ? levelUp(level, copies) : null;
+                return (
+                  <li key={key} className="grid grid-cols-[1fr_4rem_6rem] items-center gap-2.5">
+                    <span className="min-w-0 text-sm leading-tight">
+                      <span className="block truncate">{name}</span>
+                      {next && next.upgrades > 0 && <span className="text-ours block text-xs tabular-nums">+{next.upgrades} to {next.level}</span>}
+                      {copies !== null && copies > 0 && !level && <span className="text-legendary block text-xs">Add its level</span>}
+                    </span>
+                    <StockInput aria-label={`${name} level`} placeholder="–" className="px-2.5" max={MAX_SKILL_LEVEL} value={level} onChange={(v) => change(key, { level: v || null })} />
+                    <StockInput aria-label={`${name} copies`} placeholder="–" className="pr-8 pl-2.5" max={999_999} suffix={level && level < MAX_SKILL_LEVEL ? `/${skillCost(level)}` : undefined} value={copies} onChange={(v) => change(key, { copies: v })} />
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         ))}
       </div>
-      <p className="text-muted-foreground mt-4 text-sm text-pretty">
-        Count single skills, not rows. The upgrade cost is the number after the "/". If skills of a rarity differ, pick the highest.{upgrades > 0 && <span className="text-foreground"> That's about {full(upgrades)} {upgrades === 1 ? "upgrade" : "upgrades"}.</span>}
-      </p>
+      {!more && <button type="button" className="text-muted-foreground hover:text-foreground mt-5 text-sm underline-offset-4 hover:underline" onClick={() => setMore(true)}>Add the nine skills from the third ascension</button>}
+      {(upgrades > 0 || old.length > 0) && (
+        <div className="mt-6 space-y-1.5 border-t pt-4 text-sm">
+          {upgrades > 0 && <p><span className="font-medium">{full(upgrades)} {upgrades === 1 ? "upgrade" : "upgrades"} ready</span><span className="text-muted-foreground">, worth {full(upgrades * POINTS.skillUpgrade)} war points before clan tech.</span></p>}
+          {old.length > 0 && <p className="text-muted-foreground text-pretty">Still counting totals saved earlier: {old.map((x) => `${full(r.skills[x].count!)} ${rarityName(x)}`).join(", ")}. Filling in a skill of that rarity replaces its total.</p>}
+        </div>
+      )}
     </Section>
   );
 }

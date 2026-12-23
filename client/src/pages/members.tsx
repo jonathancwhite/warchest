@@ -2,9 +2,10 @@ import { Copy, Crown, Leaf, Link2, MessageSquareText, MoreHorizontal, PencilLine
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
+import { skillUpgrades } from "@shared/war/engine";
 import type { Invite, Member, MemberResources, Role } from "@shared/api";
-import { MAX_CLAN_MEMBERS, RARITIES, SKILL_RARITIES, type Rarity } from "@shared/war/data";
-import { skillTotal, totalOf, type ResourceGroup, type Resources } from "@shared/war/resources";
+import { MAX_CLAN_MEMBERS, RARITIES, skillCost, SKILLS, type Rarity } from "@shared/war/data";
+import { leftBlank, oldSkillTotals, skillTotal, totalOf, type ResourceGroup, type Resources } from "@shared/war/resources";
 import { GROUP_ICON, Initials, Loading, PageHeader, Problem, RARITY_DOT, RoleBadge, rarityName } from "@/components/bits";
 import { useCurrentClan } from "@/components/shell";
 import {
@@ -216,8 +217,17 @@ function Detail({ member, saved, now }: { member: Member; saved: MemberResources
       {saved.updatedAt && (
         <div className="space-y-6">
           {r.notes && <p className="bg-muted rounded-lg px-4 py-3 text-sm whitespace-pre-wrap">{r.notes}</p>}
-          <Amounts values={[...COLUMNS.map((c) => ({ ...c, value: c.read(r) })), { label: "Dungeon keys", icon: "keys", value: r.keys }]} />
-          <Pills title="Skills" items={SKILL_RARITIES.filter((x) => r.skills[x].count).map((rarity) => ({ rarity, text: `${full(r.skills[rarity].count!)} ${rarityName(rarity)}${r.skills[rarity].copies ? `, ${r.skills[rarity].copies} an upgrade` : ""}` }))} />
+          <Amounts values={[...COLUMNS.map((c) => ({ ...c, value: c.read(r) })), { label: "Dungeon keys", icon: "keys", value: r.keys }, { label: "Skill upgrades", icon: "skillUpgrades", value: leftBlank(r).includes("skillUpgrades") ? null : skillUpgrades(r) }]} />
+          <Pills
+            title="Skills"
+            items={[
+              ...SKILLS.filter((s) => r.ownedSkills[s.key].level !== null || r.ownedSkills[s.key].copies !== null).map((s) => {
+                const { level, copies } = r.ownedSkills[s.key];
+                return { rarity: s.rarity, text: `${s.name} ${level === null ? "" : `Lv. ${level}, `}${copies === null ? "copies not given" : `${full(copies)}${level === null ? "" : `/${skillCost(level)}`}`}` };
+              }),
+              ...oldSkillTotals(r).map((x) => ({ rarity: x, text: `${full(r.skills[x].count!)} ${rarityName(x)} in all` })),
+            ]}
+          />
           <Pills
             title="Unhatched eggs"
             items={[

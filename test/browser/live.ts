@@ -48,9 +48,9 @@ try {
   const { members } = (await call<ClanDetail>("owner", "GET", clan)).body;
   const id = (name: string) => members.find((m) => m.name === `Test ${name}`)!.id;
   check((await call("owner", "PATCH", `${clan}/members/${id("leader")}`, { role: "leader" })).status === 200, "the owner appoints a leader");
-  check((await call("member", "PUT", `${clan}/resources/me`, { winders: 5_000, mounts: { rare: 12 }, tickets: 2_000, eggshells: 9_000, vials: null, notes: "Test" })).status === 200, "a member saves resources");
+  check((await call("member", "PUT", `${clan}/resources/me`, { winders: 5_000, mounts: { rare: 12 }, tickets: 2_000, ownedSkills: { meat: { level: 29, copies: 43 } }, eggshells: 9_000, vials: null, notes: "Test" })).status === 200, "a member saves resources");
   const seen = (await call<MemberResources[]>("leader", "GET", `${clan}/resources`)).body.find((r) => r.memberId === id("member"));
-  check(seen?.data.winders === 5_000 && seen.data.mounts.rare === 12, "the leader sees them");
+  check(seen?.data.winders === 5_000 && seen.data.mounts.rare === 12 && seen.data.ownedSkills.meat.level === 29, "the leader sees them, skills included");
   check((await call("member", "GET", `${clan}/resources`)).status === 403, "a plain member doesn't see everyone's");
   check((await call("outsider", "GET", clan)).status === 404, "someone outside the clan sees nothing");
 

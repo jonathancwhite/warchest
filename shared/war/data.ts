@@ -81,7 +81,45 @@ export const COSTS = {
   shellsPerEgg: 100,
 } as const;
 
-/** Rarities skills come in, and the copies one upgrade can take. */
+/** Every skill, in the order the game's Skills tab shows them. Three a rarity. */
+export const SKILLS = [
+  { key: "meat", name: "Meat", rarity: "common" },
+  { key: "arrows", name: "Arrows", rarity: "common" },
+  { key: "shout", name: "Shout", rarity: "common" },
+  { key: "shuriken", name: "Shuriken", rarity: "rare" },
+  { key: "berserk", name: "Berserk", rarity: "rare" },
+  { key: "cannonBarrage", name: "Cannon Barrage", rarity: "rare" },
+  { key: "thorns", name: "Thorns", rarity: "epic" },
+  { key: "buff", name: "Buff", rarity: "epic" },
+  { key: "arrowRain", name: "Arrow Rain", rarity: "epic" },
+  { key: "morale", name: "Morale", rarity: "legendary" },
+  { key: "meteorite", name: "Meteorite", rarity: "legendary" },
+  { key: "bomb", name: "Bomb", rarity: "legendary" },
+  { key: "stampede", name: "Stampede", rarity: "ultimate" },
+  { key: "worm", name: "Worm", rarity: "ultimate" },
+  { key: "lightning", name: "Lightning", rarity: "ultimate" },
+  { key: "higherMorale", name: "Higher Morale", rarity: "mythic" },
+  { key: "strafeRun", name: "Strafe Run", rarity: "mythic" },
+  { key: "drone", name: "Drone", rarity: "mythic" },
+  // These nine only drop after the third skill ascension. Until then the game counts 18.
+  { key: "fallingBlades", name: "Falling Blades", rarity: "heroic" },
+  { key: "barrelRoll", name: "Barrel Roll", rarity: "heroic" },
+  { key: "ghostRush", name: "Ghost Rush", rarity: "heroic" },
+  { key: "stomp", name: "Stomp", rarity: "infinite" },
+  { key: "firingSquad", name: "Firing Squad", rarity: "infinite" },
+  { key: "infiniteRenewal", name: "Infinite Renewal", rarity: "infinite" },
+  { key: "deathLaser", name: "Death Laser", rarity: "eternal" },
+  { key: "giantForge", name: "Giant Forge", rarity: "eternal" },
+  { key: "eternalLeaves", name: "Eternal Leaves", rarity: "eternal" },
+] as const satisfies readonly { key: string; name: string; rarity: Rarity }[];
+export type SkillKey = (typeof SKILLS)[number]["key"];
+
+export const MAX_SKILL_LEVEL = 100;
+/** Copies for the next level, from this level on. The same for every rarity. */
+const SKILL_COST_FROM = [[30, 8], [26, 7], [22, 6], [15, 5], [11, 4], [6, 3], [1, 2]] as const;
+export const skillCost = (level: number): number => SKILL_COST_FROM.find(([from]) => level >= from)?.[1] ?? 2;
+
+/** For totals by rarity, which is how skills were entered at first. */
 export const SKILL_RARITIES = ["common", "rare", "epic", "legendary", "ultimate", "mythic"] as const;
 export type SkillRarity = (typeof SKILL_RARITIES)[number];
 export const SKILL_COPIES = [2, 3, 4, 5, 6, 7, 8] as const;
@@ -177,6 +215,5 @@ export const PERSONAL_TECH_KEYS = Object.keys(PERSONAL_TECH) as PersonalTechKey[
 export const UNCONFIRMED = {
   extraMountsScore: "Free mounts from Extra Mount Chance are counted as summons. A player's war sheet does the same.",
   hatchThenMerge: "A pet hatched that day is counted again if it is merged that day.",
-  skillUpgrades: "Skill upgrades are the skills of a rarity divided by its copies per upgrade. Copies split between different skills can bring that down.",
   clanTechPastMax: "Clan tech past level 10 is counted at +1% a level.",
 } as const;
