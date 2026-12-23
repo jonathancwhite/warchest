@@ -12,7 +12,10 @@ const asRecord = (kind: GameKind, data: GameData[GameKind]) => {
   const p = data as GameData["player"];
   return { name: p.name, forge_level: p.forgeLevel! - 1, fetched_at: p.asOf, skills: p.skills.map((s) => ({ skill: s.key === "arrowRain" ? "RainOfArrows" : s.name.replaceAll(" ", ""), level: s.level - 1 })) };
 };
+const SQUARE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 createServer((request, response) => {
+  // Pictures: a flat square in place of any of them.
+  if (request.url!.startsWith("/picture")) return void response.writeHead(200, { "content-type": "image/png" }).end(SQUARE);
   const [, kind, id] = request.url!.split("/") as [string, GameKind, string];
   const answer = (status: number, body: unknown) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
   game.read(kind, id, AbortSignal.timeout(5_000)).then((data) => answer(200, asRecord(kind, data)), (error) => answer(error instanceof GameNotFound ? 404 : 500, {}));

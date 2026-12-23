@@ -34,6 +34,13 @@ A clan of 50 is 51 reads: a little over a minute the first time, then about 210 
 updated its record, and when we copied it. We never ask the source to update a record early.
 Upkeep covers clans opened in the last two days. Copies nobody is tied to are deleted.
 
+## Pictures
+
+Eggs and skills can show the game's own pictures, which belong to Lessmore. The files aren't in this repository.
+`GAME_PICTURES` says where each one is (`{"egg-epic": "https://..."}`, names from `PICTURES` in `shared/api.ts`). When the
+server starts it copies any it doesn't have into Postgres, once, within the same limit, and serves its own copies after that.
+Where one is missing the site shows a plain egg or star in the rarity's color. To get a new copy, delete its row in `pictures` and restart.
+
 ## What it never does
 
 Numbers from the game never replace what a member saved. They show side by side, with a button to use them.

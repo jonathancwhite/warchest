@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ACTION_KEYS, WAR_DAYS, type ActionKey, type ResourceDay, type SkillKey, type WarDay } from "./war/data.js";
+import { ACTION_KEYS, RARITIES, SKILLS, WAR_DAYS, type ActionKey, type Rarity, type ResourceDay, type SkillKey, type WarDay } from "./war/data.js";
 import type { ClanTech } from "./war/engine.js";
 import { RESOURCE_GROUP_KEYS, type ResourceGroup, type Resources } from "./war/resources.js";
 
@@ -121,6 +121,11 @@ export interface GamePlayerView {
   /** Who they could be: players in the clan nobody here is tied to. Empty once they are tied. */
   choices: { id: string; name: string }[];
 }
+
+/* Pictures of eggs and skills, by name. The site shows a plain shape for any it doesn't have. */
+export const eggPicture = (rarity: Rarity) => `egg-${rarity}`;
+export const skillPicture = (key: SkillKey) => `skill-${key}`;
+export const PICTURES: string[] = [...RARITIES.map(eggPicture), ...SKILLS.map((s) => skillPicture(s.key))];
 
 /** What one member is asked to do in a snipe. */
 export interface CallUp {

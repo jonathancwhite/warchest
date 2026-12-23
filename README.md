@@ -3,7 +3,7 @@
 Clan war planning for Forge Master. Members save what they have, leaders see it,
 and Snipe planning says whether the clan can take a war day and who has to spend.
 
-Made by fans. Not affiliated with Lessmore.
+Made by fans. Not affiliated with Lessmore. Pictures from the game belong to Lessmore and aren't in this repository.
 
 ## Run it
 

@@ -7,12 +7,16 @@ on:
       url:
         description: Address of the site
         required: true
+      clan:
+        description: Key of a clan on forgemaster.pro to try the lookup with (kept out of the log)
+        required: false
 
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - run: jq -r '.inputs.clan // empty | "::add-mask::\(.)"' "$GITHUB_EVENT_PATH"
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -23,3 +27,11 @@ jobs:
       - run: pnpm exec tsx test/browser/live.ts
         env:
           APP: ${{ inputs.url }}
+      # Invented numbers only, taken before any real clan is tied.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-shots
+          path: live-shots
+          retention-days: 1
+          if-no-files-found: ignore

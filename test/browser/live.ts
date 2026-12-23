@@ -2,14 +2,19 @@
  * Checks a site that is online, with throwaway accounts it deletes again.
  *
  *   APP=https://... npx tsx test/browser/live.ts
+ *
+ * With a clan's key as well, it ties the test clan to it. This log is public, so it prints counts and never names.
  */
+import { mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import chromium from "@sparticuz/chromium";
 import { chromium as browserType } from "playwright-core";
-import type { ClanDetail, Invite, MemberResources, Plan } from "../../shared/api.js";
+import { PICTURES, type ClanDetail, type GameClanView, type Invite, type MemberResources, type Plan } from "../../shared/api.js";
 import { dayWindow, warDayNumber, warStart } from "../../shared/war/calendar.js";
 
 const APP = process.env.APP!.replace(/\/$/, "");
+/** Read from the event, not from a variable, because the workflow prints its variables. */
+const clanKey = process.env.GITHUB_EVENT_PATH ? (JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")).inputs?.clan as string | undefined) : process.env.CLAN;
 const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const password = crypto.randomUUID();
 const problems: string[] = [];
@@ -30,6 +35,16 @@ async function call<T = unknown>(who: string, method: string, path: string, json
 }
 // Sign-ups are limited to a few every ten seconds.
 const pause = () => new Promise((resolve) => setTimeout(resolve, 12_000));
+
+/** Asks until it is so, or time is up. */
+async function until<T>(ask: () => Promise<T>, done: (value: T) => boolean, seconds: number): Promise<T> {
+  const end = Date.now() + seconds * 1_000;
+  for (;;) {
+    const value = await ask();
+    if (done(value) || Date.now() > end) return value;
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+  }
+}
 
 let clan = "";
 let boss = "owner";
@@ -94,7 +109,49 @@ try {
   await page.getByRole("button", { name: "Add another picture" }).waitFor({ timeout: 60_000 });
   check((await page.getByLabel("Meat level in the picture").inputValue()) === "34" && (await page.getByRole("dialog").getByLabel("Hammers").inputValue()) === "7,348", "screenshots are read on a phone");
   check(sent.length === 0, "and nothing is sent while they are");
+
+  const names = await until(async () => (await call<string[]>("nobody", "GET", "/pictures")).body, (list) => list.length >= PICTURES.length, 120);
+  check(names.length === PICTURES.length, `${names.length} of ${PICTURES.length} pictures are saved`);
+  mkdirSync("live-shots", { recursive: true });
+  const r = (await call<MemberResources>("leader", "GET", `${clan}/resources/me`)).body.data;
+  const owned = Object.fromEntries(Object.keys(r.ownedSkills).slice(0, 12).map((key, i) => [key, { level: 30 - i * 2, copies: 11 + i * 7 }]));
+  await call("leader", "PUT", `${clan}/resources/me`, { ...r, ownedSkills: owned, eggs: { common: 12, rare: 9, epic: 31, legendary: 14, ultimate: 3, mythic: 1, heroic: 1, infinite: 1, eternal: 1 }, slots: [{ rarity: "epic", hoursLeft: 2 }, { rarity: "mythic", hoursLeft: 20 }], eggshells: 21_600 });
+  const wide = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2, colorScheme: "dark" });
+  await wide.addCookies([{ name: name!, value: value.join("="), url: APP }]);
+  for (const [size, p] of [["phone", page], ["desktop", await wide.newPage()]] as const) {
+    await p.goto(`${APP}/c${clan.replace("/clans", "")}/resources`);
+    await p.getByLabel("Meat level").waitFor();
+    await p.waitForLoadState("networkidle");
+    const broken = await p.locator("img").evaluateAll((all) => (all as HTMLImageElement[]).filter((i) => i.complete && i.naturalWidth === 0).length);
+    const shown = await p.locator('img[src^="/api/pictures/"]').count();
+    check(broken === 0 && shown > 25, `${shown} pictures show on My resources (${size}), ${broken} broken`);
+    await p.screenshot({ path: `live-shots/resources-${size}.png`, fullPage: true });
+    await p.goto(`${APP}/c${clan.replace("/clans", "")}/members`);
+    await p.getByText("Test leader").filter({ visible: true }).first().click();
+    await p.getByRole("dialog").getByText("Unhatched eggs").waitFor();
+    await p.waitForLoadState("networkidle");
+    await p.screenshot({ path: `live-shots/member-${size}.png` });
+  }
   await browser.close();
+
+  if (clanKey) {
+    const view = async () => (await call<GameClanView>("leader", "GET", `${clan}/game`)).body;
+    check((await call("leader", "PUT", `${clan}/game`, { id: clanKey })).status === 200, "the clan is tied to its page on forgemaster.pro");
+    const roster = await until(view, (v) => v.clan !== null || v.missing || v.stuck, 60);
+    const hours = (iso: string | null | undefined) => (iso ? ((Date.now() - Date.parse(iso)) / 3_600_000).toFixed(1) : "?");
+    check(roster.players.length > 0, `its roster comes in: ${roster.players.length} players, ${hours(roster.clan?.asOf)} hours old there`);
+    const add = roster.players.slice(0, 48).map((p) => p.id);
+    const began = Date.now();
+    check((await call("leader", "POST", `${clan}/game/match`, { add })).status === 200, `${add.length} of them are added`);
+    const full = await until(view, (v) => v.buildsLeft === 0 || v.stuck, 180);
+    const builds = full.players.flatMap((p) => p.build ?? []);
+    check(builds.length + full.players.filter((p) => p.hidden).length === add.length, `${builds.length} builds come in after ${Math.round((Date.now() - began) / 1_000)} seconds, ${full.players.filter((p) => p.hidden).length} hidden`);
+    const ages = builds.map((b) => Number(hours(b.asOf))).sort((a, b) => a - b);
+    console.log(`     builds are ${ages[0]} to ${ages.at(-1)} hours old there`);
+    console.log(`     with a forge level: ${builds.filter((b) => b.forgeLevel).length}, with skills: ${builds.filter((b) => b.skills.length).length}, with power: ${full.players.filter((p) => p.power !== null).length}, with a rank: ${full.players.filter((p) => p.role).length}`);
+    const unknown = [...new Set(builds.flatMap((b) => b.skills.filter((s) => s.key === null).map((s) => s.name)))];
+    check(unknown.length === 0, `every skill is known${unknown.length ? `, except ${unknown.join(", ")}` : ""}`);
+  }
 } catch (error) {
   problems.push(String(error));
 } finally {

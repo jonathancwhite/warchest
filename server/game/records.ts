@@ -24,7 +24,7 @@ const clan = z
 
 const plain = (name: string) => name.toLowerCase().replace(/[^a-z]/g, "");
 /** Skills whose name inside the game isn't the one players see. */
-const INSIDE: Record<string, SkillKey> = { rainofarrows: "arrowRain" };
+const INSIDE: Record<string, SkillKey> = { rainofarrows: "arrowRain", risingblades: "fallingBlades", deathstar: "deathLaser" };
 const keyOf = (name: string) => INSIDE[plain(name)] ?? SKILLS.find((s) => plain(s.name) === plain(name))?.key ?? null;
 const spaced = (name: string) => name.replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " ");
 /** Levels count from 0 in the records and from 1 on screen. */

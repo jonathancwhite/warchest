@@ -5,7 +5,7 @@ import { MAX_FORGE_LEVEL, MAX_SKILL_LEVEL, SKILLS, skillCost, type SkillKey } fr
 import type { Resources } from "@shared/war/resources";
 import { fill, gather, type Draft, type Found, type FoundSkill, type ShotField } from "@shared/shot/fill";
 import { MIN_WIDTH, READ_WIDTH, readShot, type Shot } from "@shared/shot/read";
-import { StockInput } from "@/components/bits";
+import { SkillPicture, StockInput } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -190,7 +190,7 @@ function SkillRow({ skill, icon, taken, onChange, onDrop }: { skill: FoundSkill;
   return (
     <li className="grid grid-cols-[2.5rem_1fr_3.25rem_4.75rem_1.25rem] items-center gap-2">
       <img src={icon} alt="" className="size-10 rounded-md" />
-      <span className="min-w-0 text-sm leading-tight">{key ? name : "Which one?"}</span>
+      <span className="flex min-w-0 items-center gap-2 text-sm leading-tight">{key && <SkillPicture skill={key} className="size-5" />}<span className="min-w-0">{key ? name : "Which one?"}</span></span>
       <StockInput aria-label={`${name} level in the picture`} placeholder="–" className={cn("px-2", !sure.level && UNSURE)} max={MAX_SKILL_LEVEL} value={level} onChange={(v) => onChange({ level: v || null, sure: { ...sure, level: true } })} />
       <StockInput aria-label={`${name} copies in the picture`} placeholder="–" className={cn("pr-7 pl-2", !sure.copies && UNSURE)} max={999_999} suffix={level && level < MAX_SKILL_LEVEL ? `/${skillCost(level)}` : undefined} value={copies} onChange={(v) => onChange({ copies: v, sure: { ...sure, copies: true } })} />
       <button type="button" className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 grid size-5 place-items-center rounded-md outline-none focus-visible:ring-[3px]" aria-label={`Leave out ${name}`} onClick={onDrop}><X className="size-4" /></button>
