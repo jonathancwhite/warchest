@@ -7,6 +7,7 @@ import { useCurrentClan } from "@/components/shell";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { ServerInput } from "@/components/server";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -20,12 +21,12 @@ export function ClanPage() {
   const clan = useCurrentClan();
   return (
     <>
-      <PageHeader title={clan.name}>{clan.role === "owner" ? "You own this clan." : clan.leads ? "You're a leader here." : "You're a member here."}</PageHeader>
+      <PageHeader title={clan.name}>{clan.server !== null && `Server ${clan.server}. `}{clan.role === "owner" ? "You own this clan." : clan.leads ? "You're a leader here." : "You're a member here."}</PageHeader>
       <div className="grid items-start gap-6 lg:grid-cols-[1.5fr_1fr]">
         <Tech key={JSON.stringify(clan.tech)} />
         <div className="space-y-6">
           <PlayerName key={clan.memberId} />
-          {clan.role === "owner" && <Details key={clan.name + clan.tag} />}
+          {clan.leads && <Details key={`${clan.name}/${clan.tag}/${clan.server}`} />}
           {clan.role === "owner" && <HandOver />}
           <Leave />
         </div>
@@ -99,8 +100,11 @@ function PlayerName() {
   );
 }
 
+/** The owner names the clan. Leaders can change its server too. */
 function Details() {
   const clan = useCurrentClan();
+  const owner = clan.role === "owner";
+  const [server, setServer] = useState(clan.server);
   const [name, setName] = useState(clan.name);
   const [tag, setTag] = useState(clan.tag);
   const send = useSend({ done: "Clan saved" });
@@ -108,12 +112,15 @@ function Details() {
     <Card>
       <CardHeader><CardTitle>Clan details</CardTitle></CardHeader>
       <CardContent>
-        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); send.mutate({ path: `/clans/${clan.id}`, method: "PATCH", json: { name, tag } }); }}>
-          <div className="grid grid-cols-[1fr_6rem] gap-3">
-            <Field label="Name">{(id) => <Input id={id} required maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
-            <Field label="Short tag">{(id) => <Input id={id} maxLength={8} value={tag} onChange={(e) => setTag(e.target.value)} />}</Field>
-          </div>
-          <Button type="submit" variant="secondary" disabled={!name.trim() || (name === clan.name && tag === clan.tag) || send.isPending}>Save</Button>
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); send.mutate({ path: `/clans/${clan.id}`, method: "PATCH", json: owner ? { name, tag, server } : { server } }); }}>
+          {owner && (
+            <div className="grid grid-cols-[1fr_6rem] gap-3">
+              <Field label="Name">{(id) => <Input id={id} required maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
+              <Field label="Short tag">{(id) => <Input id={id} maxLength={8} value={tag} onChange={(e) => setTag(e.target.value)} />}</Field>
+            </div>
+          )}
+          <div className="w-32"><Field label="Game server">{(id) => <ServerInput id={id} value={server} onChange={setServer} />}</Field></div>
+          <Button type="submit" variant="secondary" disabled={!name.trim() || (name === clan.name && tag === clan.tag && server === clan.server) || send.isPending}>Save</Button>
         </form>
       </CardContent>
     </Card>

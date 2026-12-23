@@ -33,7 +33,7 @@ export type SampleCall = <T>(user: string, method: string, path: string, json?: 
 
 /** Fills the clan through the same requests the pages make. `setTime` lets the demo backdate the updates. */
 export async function addSampleClan(call: SampleCall, now: Date, setTime: (at: Date) => void = () => {}): Promise<string> {
-  const { id } = await call<{ id: string }>("owner", "POST", "/clans", { name: "Emberwake", tag: "EMBR", playerName: SAMPLE_PEOPLE[0].name });
+  const { id } = await call<{ id: string }>("owner", "POST", "/clans", { name: "Emberwake", tag: "EMBR", server: 12, playerName: SAMPLE_PEOPLE[0].name });
   const clan = `/clans/${id}`;
   const { code } = await call<Invite>("owner", "POST", `${clan}/invites`, {});
   for (const person of SAMPLE_PEOPLE) {

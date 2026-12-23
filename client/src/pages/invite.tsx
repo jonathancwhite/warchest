@@ -36,7 +36,7 @@ export function InvitePage() {
                 <div>
                   <p className="text-muted-foreground text-sm">You're invited to</p>
                   <h1 className="mt-1 text-2xl font-semibold tracking-tight">{clan.clanName}</h1>
-                  <p className="text-muted-foreground mt-1 text-sm">{clan.members} {clan.members === 1 ? "member" : "members"} on Warchest</p>
+                  <p className="text-muted-foreground mt-1 text-sm">{clan.server !== null && `Server ${clan.server} · `}{clan.members} {clan.members === 1 ? "member" : "members"} on Warchest</p>
                 </div>
                 {clan.joined ? (
                   <Button asChild className="w-full"><Link to={`/c/${clan.clanId}`}>You're in already. Open the clan</Link></Button>

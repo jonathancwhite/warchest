@@ -311,6 +311,24 @@ describe.each(backends)("%s", (backend, makeStore) => {
     expect(await status(null, "GET", `/invites/${invite.code}`)).toBe(404);
   });
 
+  it("keeps the clan's server, which leaders can change", async () => {
+    const { clan, invite } = await setUp();
+    const server = async () => (await call<ClanDetail>("maya", "GET", clan)).body.server;
+    expect(await server()).toBeNull();
+    expect(await status("maya", "PATCH", clan, { server: 61 })).toBe(403);
+    expect(await status("liam", "PATCH", clan, { server: 61 })).toBe(200);
+    expect(await server()).toBe(61);
+    // Saving something else leaves it alone.
+    expect(await status("olivia", "PATCH", clan, { tag: "NEW" })).toBe(200);
+    expect(await server()).toBe(61);
+    expect((await call(null, "GET", `/invites/${invite.code}`)).body).toMatchObject({ server: 61 });
+    for (const wrong of [0, 1.5, 10_000, "61"]) expect(await status("liam", "PATCH", clan, { server: wrong })).toBe(400);
+    expect(await status("liam", "PATCH", clan, { server: null })).toBe(200);
+    expect(await server()).toBeNull();
+    const { id } = (await call<{ id: string }>("olivia", "POST", "/clans", { name: "Second", server: 7, playerName: "Olivia" })).body;
+    expect((await call("olivia", "GET", "/me")).body).toMatchObject({ clans: [{ server: null }, { id, server: 7 }] });
+  });
+
   describe("with the game connected", () => {
     let step: () => Promise<number>;
     const names = ["Olivia", "liam", "Quill", "Orrin", "Orrin"];
@@ -346,6 +364,15 @@ describe.each(backends)("%s", (backend, makeStore) => {
       ]);
       // Builds are read only for players who are tied to someone here.
       expect(players.every((p) => p.build === null)).toBe(true);
+    });
+    it("fills in the clan's server, but never over one that was given", async () => {
+      const { clan, view } = await tied();
+      const server = async () => (await call<ClanDetail>("olivia", "GET", clan)).body.server;
+      expect((await view()).clan?.server).toBe(12);
+      expect(await server()).toBe(12);
+      await call("liam", "PATCH", clan, { server: 40 });
+      await view();
+      expect(await server()).toBe(40);
     });
     it("matches members, adds the rest, and never adds anyone twice", async () => {
       const { clan, id, view } = await tied();

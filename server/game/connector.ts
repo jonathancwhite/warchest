@@ -6,6 +6,8 @@ export interface GameClan {
   name: string;
   /** How much of the clan's tech is done, 0 to 100. The source doesn't say which parts. */
   techPercent: number | null;
+  /** Copies made before this was read don't have it. */
+  server?: number | null;
   members: { id: string; name: string; role: string | null; power: number | null }[];
   /** When the source last read this from the game. */
   asOf: string | null;

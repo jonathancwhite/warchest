@@ -119,7 +119,7 @@ export function createApp({ store, getUser, now = () => new Date(), lookup, pict
     const clans = user ? await store.clansFor(user.id) : [];
     const me: Me = {
       user,
-      clans: clans.map(({ clan, role, members }) => ({ id: clan.id, name: clan.name, tag: clan.tag, role, members })),
+      clans: clans.map(({ clan, role, members }) => ({ id: clan.id, name: clan.name, tag: clan.tag, server: clan.server, role, members })),
     };
     return c.json(me);
   });
@@ -138,6 +138,7 @@ export function createApp({ store, getUser, now = () => new Date(), lookup, pict
       clanId: invite.clanId,
       clanName: clan!.name,
       tag: clan!.tag,
+      server: clan!.server,
       members: members.length,
       joined: Boolean(user && members.some((m) => m.userId === user.id)),
     };
@@ -208,6 +209,7 @@ export function createApp({ store, getUser, now = () => new Date(), lookup, pict
       id: row!.id,
       name: row!.name,
       tag: row!.tag,
+      server: row!.server,
       tech: row!.tech,
       role: member.role,
       memberId: member.id,
@@ -321,6 +323,8 @@ export function createApp({ store, getUser, now = () => new Date(), lookup, pict
     const memberOf = new Map(members.flatMap((m) => (m.gameId ? [[m.gameId, m.id] as const] : [])));
     // Only builds of people who are in the clan here. The rest stay a name on the roster.
     const { copy, builds, updating, stuck, buildsLeft } = await lookup.clan(row.gameId, [...memberOf.keys()], { refresh });
+    const server = copy?.data?.server ?? null;
+    if (server !== null && row.server === null) await store.fillServer(clanId, server);
     const roster = copy?.data?.members ?? [];
     const buildOf = new Map(builds.map((b) => [b.id, b]));
     const only = <T>(list: T[]) => (list.length === 1 ? list[0]! : null);
@@ -328,7 +332,7 @@ export function createApp({ store, getUser, now = () => new Date(), lookup, pict
     return {
       on: true,
       id: row.gameId,
-      clan: copy?.data ? { name: copy.data.name, techPercent: copy.data.techPercent, ...ages(copy) } : null,
+      clan: copy?.data ? { name: copy.data.name, techPercent: copy.data.techPercent, server, ...ages(copy) } : null,
       missing: copy !== null && copy.data === null,
       updating,
       stuck,

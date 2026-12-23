@@ -17,6 +17,7 @@ export function sampleConnector(names: string[], delayMs = 0, now: () => Date = 
         return {
           name: "Emberwake",
           techPercent: 41.3,
+          server: 12,
           asOf: asOf(),
           members: people.map((p, i) => ({ ...p, role: i === 0 ? "Leader" : i < 3 ? "Captain" : "R4", power: Math.round(260e6 / (i + 1.4)) })),
         } satisfies GameData["clan"] as never;

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { Field, Logo, RoleBadge } from "@/components/bits";
 import { ThemeButton } from "@/components/shell";
+import { ServerInput } from "@/components/server";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,6 +16,7 @@ export function ClansPage() {
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [tag, setTag] = useState("");
+  const [server, setServer] = useState<number | null>(null);
   const [playerName, setPlayerName] = useState(me?.user?.name ?? "");
   const [code, setCode] = useState("");
   const create = useSend<{ id: string }>({ onDone: ({ id }) => void navigate(`/c/${id}`) });
@@ -36,7 +38,7 @@ export function ClansPage() {
               {clans.map((c) => (
                 <li key={c.id}>
                   <Link to={`/c/${c.id}`} className="hover:bg-accent/50 flex items-center gap-4 px-5 py-4">
-                    <span className="min-w-0 flex-1"><span className="block truncate font-medium">{c.name}</span><span className="text-muted-foreground text-sm">{c.members} {c.members === 1 ? "member" : "members"}</span></span>
+                    <span className="min-w-0 flex-1"><span className="block truncate font-medium">{c.name}</span><span className="text-muted-foreground text-sm">{c.server !== null && `Server ${c.server} · `}{c.members} {c.members === 1 ? "member" : "members"}</span></span>
                     <RoleBadge role={c.role} />
                     <ArrowRight className="text-muted-foreground size-4" />
                   </Link>
@@ -51,12 +53,15 @@ export function ClansPage() {
         <Card>
           <CardHeader><CardTitle>Start a clan</CardTitle><CardDescription>You'll be its owner. You can appoint leaders once people have joined.</CardDescription></CardHeader>
           <CardContent>
-            <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); create.mutate({ path: "/clans", json: { name, tag, playerName } }); }}>
+            <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); create.mutate({ path: "/clans", json: { name, tag, server, playerName } }); }}>
               <div className="grid grid-cols-[1fr_6rem] gap-3">
                 <Field label="Clan name">{(id) => <Input id={id} required maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
                 <Field label="Short tag">{(id) => <Input id={id} maxLength={8} placeholder="Optional" value={tag} onChange={(e) => setTag(e.target.value)} />}</Field>
               </div>
-              <Field label="Your name in the game">{(id) => <Input id={id} required maxLength={30} value={playerName} onChange={(e) => setPlayerName(e.target.value)} />}</Field>
+              <div className="grid grid-cols-[1fr_6rem] gap-3">
+                <Field label="Your name in the game">{(id) => <Input id={id} required maxLength={30} value={playerName} onChange={(e) => setPlayerName(e.target.value)} />}</Field>
+                <Field label="Server">{(id) => <ServerInput id={id} value={server} onChange={setServer} />}</Field>
+              </div>
               <Button type="submit" disabled={create.isPending}>Start clan</Button>
             </form>
           </CardContent>

@@ -3,6 +3,7 @@ import { createContext, useContext, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate, useParams } from "react-router";
 import { isLeader, type ClanDetail } from "@shared/api";
 import { Loading, Logo, Problem } from "@/components/bits";
+import { AskServer } from "@/components/server";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -55,7 +56,10 @@ function ClanMenu({ clan }: { clan: ClanDetail }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="hover:bg-accent focus-visible:ring-ring/50 flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm outline-none focus-visible:ring-[3px] lg:w-full lg:border">
-        <span className="min-w-0 flex-1 truncate font-medium">{clan.name}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium">{clan.name}</span>
+          {clan.server !== null && <span className="text-muted-foreground block truncate text-xs">Server {clan.server}</span>}
+        </span>
         <ChevronsUpDown className="text-muted-foreground size-4 shrink-0" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-60">
@@ -63,6 +67,7 @@ function ClanMenu({ clan }: { clan: ClanDetail }) {
         {me?.clans.filter((c) => c.id !== clan.id).map((c) => (
           <DropdownMenuItem key={c.id} onSelect={() => navigate(`/c/${c.id}`)}>
             <span className="truncate">{c.name}</span>
+            {c.server !== null && <span className="text-muted-foreground ml-auto shrink-0 text-xs">Server {c.server}</span>}
           </DropdownMenuItem>
         ))}
         <DropdownMenuItem onSelect={() => navigate("/clans")}>
@@ -120,6 +125,7 @@ export function Shell() {
         </header>
 
         <main className="mx-auto w-full max-w-6xl min-w-0 px-4 pt-6 pb-28 sm:px-6 lg:px-10 lg:pt-9 lg:pb-16">
+          <AskServer key={clan.id} />
           <Outlet />
         </main>
 
