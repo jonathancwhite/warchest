@@ -36,6 +36,13 @@ describe.skipIf(!url)("sign-in", () => {
     const { rows } = await pool.query('SELECT password FROM account a JOIN "user" u ON u.id = a."userId" WHERE u.email = $1', ["nora@example.com"]);
     expect(rows[0].password).not.toContain("correct horse");
   });
+  it("takes a delete that arrives as http from the host's proxy, and refuses one from another site", async () => {
+    const signIn = await post("/api/auth/sign-in/email", { email: "nora@example.com", password: "correct horse battery" });
+    const cookie = signIn.headers.get("set-cookie")!.split(";")[0];
+    const remove = (origin: string) => site.request("http://10.0.0.7:8080/api/clans/00000000-0000-4000-8000-000000000000", { method: "DELETE", headers: { origin, cookie } });
+    expect((await remove(ORIGIN)).status).toBe(404);
+    expect((await remove("https://elsewhere.example")).status).toBe(403);
+  });
   it("deletes an account with everything in it, but not while it owns a clan", async () => {
     const signIn = await post("/api/auth/sign-in/email", { email: "nora@example.com", password: "correct horse battery" });
     const cookie = signIn.headers.get("set-cookie")!.split(";")[0];

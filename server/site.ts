@@ -28,7 +28,8 @@ export function createSite(pool: pg.Pool, clientDir = "dist/client") {
       referrerPolicy: "same-origin",
     }),
   );
-  site.use("/api/*", csrf());
+  // Compared with the address people open: behind the host's proxy the request itself arrives as http.
+  site.use("/api/*", csrf({ origin: process.env.APP_URL ?? "http://localhost:5180" }));
   site.get("/api/options", (c) => c.json({ discord: hasDiscord(), passwordReset: canSendMail() }));
   site.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
   site.route(
