@@ -265,6 +265,25 @@ if (await owner.getByText("Your clan in the game").count()) {
   await owner.getByText("It matches what's entered here.").waitFor();
   await owner.getByRole("button", { name: "Save" }).filter({ visible: true }).first().click();
   await owner.getByText("Saved. Your leaders can see it now.").waitFor();
+
+  await owner.getByRole("link", { name: "War", exact: true }).first().click();
+  if (await owner.getByText("Clan battle").waitFor({ timeout: 5_000 }).then(() => true, () => false)) {
+    await shot(owner, "battle-link-desktop");
+    await owner.getByLabel("Link to the clan you're facing").fill("https://example.test/clan.html#k=0000000000000b1a");
+    await owner.getByRole("button", { name: "Predict it" }).click();
+    await owner.getByText("Clan battle against Grimhollow").waitFor({ timeout: 20_000 });
+    await owner.getByText("chance of winning, estimated").waitFor({ timeout: 20_000 });
+    check((await owner.getByText("+2,400%").count()) === 1 && (await owner.getByText("+2,600%").count()) === 1, "the clan faced is linked, and both clans' war tech counts");
+    await owner.getByRole("button", { name: "What this estimate rests on" }).click();
+    await shot(owner, "battle-desktop");
+    const phone = owner.viewportSize()!;
+    await owner.setViewportSize({ width: 390, height: 844 });
+    check(await owner.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the prediction fits on a phone");
+    await shot(owner, "battle-phone");
+    await owner.setViewportSize(phone);
+    await owner.getByRole("button", { name: "Unlink this clan" }).click();
+    await owner.getByLabel("Link to the clan you're facing").waitFor();
+  }
 }
 
 await browser.close();

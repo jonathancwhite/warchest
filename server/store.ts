@@ -40,6 +40,8 @@ export interface ResourceRow {
 export interface WarRow {
   start: string;
   opponent: string;
+  /** The key of the clan you face on forgemaster.pro. Each war has its own. */
+  opponentGameId: string | null;
   days: Partial<Record<WarDay, DayScore>>;
   updatedAt: Date;
 }
@@ -89,7 +91,12 @@ export interface Store {
   deleteInvite(clanId: string, id: string): Promise<void>;
 
   war(clanId: string, start: string): Promise<WarRow | null>;
-  saveWar(clanId: string, war: Omit<WarRow, "updatedAt">): Promise<void>;
+  /** Scores and the rival's name. Leaves the link to their clan alone. */
+  saveWar(clanId: string, war: Omit<WarRow, "updatedAt" | "opponentGameId">): Promise<void>;
+  /** Links the clan you face in this war. A new one clears the old name, so theirs can fill in. */
+  linkOpponent(clanId: string, start: string, gameId: string | null): Promise<void>;
+  /** Fills in the rival's name where nobody has given one. */
+  nameOpponent(clanId: string, start: string, name: string): Promise<void>;
 
   plans(clanId: string, start: string): Promise<PlanRow[]>;
   savePlan(clanId: string, start: string, plan: Omit<PlanRow, "updatedAt">, by: string): Promise<void>;

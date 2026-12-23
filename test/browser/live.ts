@@ -9,12 +9,13 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import chromium from "@sparticuz/chromium";
 import { chromium as browserType } from "playwright-core";
-import { PICTURES, type ClanDetail, type GameClanView, type Invite, type MemberResources, type Plan } from "../../shared/api.js";
+import { PICTURES, type BattleView, type ClanDetail, type GameClanView, type Invite, type MemberResources, type Plan } from "../../shared/api.js";
 import { dayWindow, warDayNumber, warStart } from "../../shared/war/calendar.js";
 
 const APP = process.env.APP!.replace(/\/$/, "");
 /** Read from the event, not from a variable, because the workflow prints its variables. */
 const clanKey = process.env.GITHUB_EVENT_PATH ? (JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")).inputs?.clan as string | undefined) : process.env.CLAN;
+const rivalKey = process.env.GITHUB_EVENT_PATH ? (JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")).inputs?.rival as string | undefined) : process.env.RIVAL;
 const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const password = crypto.randomUUID();
 const problems: string[] = [];
@@ -152,6 +153,16 @@ try {
     console.log(`     with a forge level: ${builds.filter((b) => b.forgeLevel).length}, with skills: ${builds.filter((b) => b.skills.length).length}, with power: ${full.players.filter((p) => p.power !== null).length}, with a rank: ${full.players.filter((p) => p.role).length}`);
     const unknown = [...new Set(builds.flatMap((b) => b.skills.filter((s) => s.key === null).map((s) => s.name)))];
     check(unknown.length === 0, `every skill is known${unknown.length ? `, except ${unknown.join(", ")}` : ""}`);
+
+    if (rivalKey) {
+      const path = `${clan}/wars/${warStart(new Date())}/battle`;
+      check((await call("leader", "PUT", path, { id: rivalKey })).status === 200, "a clan to face is linked");
+      const began = Date.now();
+      const { ours, theirs, odds } = await until(async () => (await call<BattleView>("leader", "GET", path)).body, (v) => v.odds !== null || v.missing !== null || v.stuck, 90);
+      check(odds !== null, `the brawl is predicted after ${Math.round((Date.now() - began) / 1_000)} seconds`);
+      const side = (s: typeof ours) => s && `${s.members} members, ${s.unseen} without a build, war tech ${s.war ? `${s.war.damage}/${s.war.health}` : "unknown"}, builds ${hours(s.asOf)} and tech ${hours(s.techAsOf)} hours old`;
+      console.log(`     ours: ${side(ours)}\n     theirs: ${side(theirs)}\n     win ${odds?.win}, lose ${odds?.lose}, left ${odds?.left.map((n) => n.toFixed(1)).join(" and ")}`);
+    }
   }
 } catch (error) {
   problems.push(String(error));

@@ -14,6 +14,14 @@ export interface Copy<K extends GameKind = GameKind> {
   data: GameData[K] | null;
   fetchedAt: Date;
 }
+/** What the site here is tied to. Lineups are for clans in this week's war against a linked opponent. */
+export interface Ties {
+  clans: string[];
+  players: string[];
+  lineups: string[];
+}
+/** Wars that started longer ago than this are over, and so is the link to the clan you faced. */
+export const WAR_OVER_MS = 8 * 86_400_000;
 /** What the lookup keeps: saved copies, the waiting line, and the count of reads. Shared by every copy of the server. */
 export interface GameStore {
   copies<K extends GameKind>(kind: K, ids: string[]): Promise<Copy<K>[]>;
@@ -39,7 +47,7 @@ export interface GameStore {
   worked(): Promise<void>;
 
   /** Game ids of clans here that someone opened since then, and players their members named. */
-  watched(since: Date): Promise<{ clans: string[]; players: string[] }>;
+  watched(since: Date): Promise<Ties>;
   /** Drops copies of clans and players nobody here is tied to any more, and stops waiting for them. */
   tidy(): Promise<void>;
 }
@@ -82,10 +90,11 @@ export function pgGameStore(pool: pg.Pool, clock?: () => Date): GameStore {
     async take(lockMs) {
       const now = await time(pool);
       const { rows } = await pool.query<Job>(
-        `UPDATE game_jobs j SET locked_until = $2 FROM (
+        // Materialized, so it's picked once. As a plain subquery Postgres can run it again for each row, and lock jobs nobody works on.
+        `WITH next AS MATERIALIZED (
            SELECT kind, id FROM game_jobs WHERE run_after <= $1 AND (locked_until IS NULL OR locked_until <= $1)
            ORDER BY priority, created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
-         ) next WHERE j.kind = next.kind AND j.id = next.id RETURNING j.kind, j.id, j.priority, j.attempts`,
+         ) UPDATE game_jobs j SET locked_until = $2 FROM next WHERE j.kind = next.kind AND j.id = next.id RETURNING j.kind, j.id, j.priority, j.attempts`,
         [now, later(now, lockMs)],
       );
       return rows[0] ?? null;
@@ -150,25 +159,32 @@ export function pgGameStore(pool: pg.Pool, clock?: () => Date): GameStore {
       await pool.query("UPDATE game_state SET failures = 0 WHERE failures > 0");
     },
     async watched(since) {
+      const lineups = await pool.query<{ id: string }>(`SELECT DISTINCT unnest(ARRAY[w.opponent_game_id, c.game_id]) AS id FROM wars w JOIN clans c ON c.id = w.clan_id WHERE w.opponent_game_id IS NOT NULL AND w.start > $2::date AND c.game_seen_at > $1`, [since, later(await time(pool), -WAR_OVER_MS)]);
       const { rows } = await pool.query<{ clan: string | null; player: string | null }>(
         `SELECT DISTINCT game_id AS clan, NULL AS player FROM clans WHERE game_id IS NOT NULL AND game_seen_at > $1
          UNION SELECT NULL, m.game_id FROM members m JOIN clans c ON c.id = m.clan_id WHERE m.game_id IS NOT NULL AND c.game_seen_at > $1`,
         [since],
       );
-      return { clans: rows.flatMap((r) => r.clan ?? []), players: rows.flatMap((r) => r.player ?? []) };
+      return { clans: rows.flatMap((r) => r.clan ?? []), players: rows.flatMap((r) => r.player ?? []), lineups: lineups.rows.flatMap((r) => r.id ?? []) };
     },
     async tidy() {
       await pool.query("DELETE FROM game_reads WHERE at < $1", [later(await time(pool), -600_000)]);
       for (const table of ["game_cache", "game_jobs"]) {
         await pool.query(`DELETE FROM ${table} WHERE kind = 'clan' AND id NOT IN (SELECT game_id FROM clans WHERE game_id IS NOT NULL)`);
         await pool.query(`DELETE FROM ${table} WHERE kind = 'player' AND id NOT IN (SELECT game_id FROM members WHERE game_id IS NOT NULL)`);
+        await pool.query(
+          `DELETE FROM ${table} WHERE kind = 'lineup' AND id NOT IN (
+             SELECT x FROM wars w JOIN clans c ON c.id = w.clan_id, unnest(ARRAY[w.opponent_game_id, c.game_id]) x
+             WHERE w.opponent_game_id IS NOT NULL AND w.start > $1::date AND x IS NOT NULL)`,
+          [later(await time(pool), -WAR_OVER_MS)],
+        );
       }
     },
   };
 }
 
 /** The same in memory, for the demo and quick tests. `ties` says which clans and players the site knows. */
-export function memoryGameStore(clock: () => Date, ties: (since: Date) => { clans: string[]; players: string[] }): GameStore {
+export function memoryGameStore(clock: () => Date, ties: (since: Date) => Ties): GameStore {
   const cache = new Map<string, Copy>();
   const jobs = new Map<string, Job & { createdAt: number; runAfter: number; lockedUntil: number }>();
   let reads: number[] = [];
@@ -231,8 +247,8 @@ export function memoryGameStore(clock: () => Date, ties: (since: Date) => { clan
       return ties(since);
     },
     async tidy() {
-      const { clans, players } = ties(new Date(0));
-      const keep = new Set([...clans.map((id) => key("clan", id)), ...players.map((id) => key("player", id))]);
+      const { clans, players, lineups } = ties(new Date(0));
+      const keep = new Set([...clans.map((id) => key("clan", id)), ...players.map((id) => key("player", id)), ...lineups.map((id) => key("lineup", id))]);
       for (const map of [cache, jobs]) for (const k of map.keys()) if (!keep.has(k)) map.delete(k);
     },
   };

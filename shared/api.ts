@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { BrawlOdds } from "./war/brawl.js";
 import { ACTION_KEYS, RARITIES, SKILLS, WAR_DAYS, type ActionKey, type Rarity, type ResourceDay, type SkillKey, type WarDay } from "./war/data.js";
 import type { ClanTech } from "./war/engine.js";
 import { RESOURCE_GROUP_KEYS, type ResourceGroup, type Resources } from "./war/resources.js";
@@ -123,6 +124,35 @@ export interface GamePlayerView {
   stuck: boolean;
   /** Who they could be: players in the clan nobody here is tied to. Empty once they are tied. */
   choices: { id: string; name: string }[];
+}
+
+/** One clan in the brawl, as forgemaster.pro last saw it. */
+export interface BattleSide extends Ages {
+  name: string;
+  server: number | null;
+  members: number;
+  power: number;
+  strongest: { name: string | null; power: number };
+  /** Members whose build isn't known. They fight by their power alone. */
+  unseen: number;
+  /** Levels of Clan War Damage and Clan War Health. Null when the source doesn't say. */
+  war: { damage: number; health: number } | null;
+  techAsOf: string | null;
+}
+export interface BattleView {
+  /** False when this site can't look clans up. */
+  on: boolean;
+  /** The clan faced in this war. */
+  id: string | null;
+  /** This clan isn't tied to its own record yet. */
+  needsOurs: boolean;
+  /** forgemaster.pro has nothing under one of the two. */
+  missing: "ours" | "theirs" | null;
+  updating: boolean;
+  stuck: boolean;
+  ours: BattleSide | null;
+  theirs: BattleSide | null;
+  odds: BrawlOdds | null;
 }
 
 /* Pictures of eggs and skills, by name. The site shows a plain shape for any it doesn't have. */

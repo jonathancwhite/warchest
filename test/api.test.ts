@@ -3,7 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp, type AppUser } from "../server/app.js";
 import { memoryGameStore } from "../server/game/gameStore.js";
 import { createLookup } from "../server/game/lookup.js";
-import { SAMPLE_CLAN, sampleConnector, samplePlayer } from "../server/game/sample.js";
+import type { BattleView } from "../shared/api.js";
+import { SAMPLE_CLAN, SAMPLE_RIVAL, sampleConnector, samplePlayer } from "../server/game/sample.js";
 import { memoryStore } from "../server/memoryStore.js";
 import { migrate } from "../server/migrate.js";
 import { pgStore } from "../server/pgStore.js";
@@ -333,7 +334,7 @@ describe.each(backends)("%s", (backend, makeStore) => {
     let step: () => Promise<number>;
     const names = ["Olivia", "liam", "Quill", "Orrin", "Orrin"];
     beforeEach(async () => {
-      const games = memoryGameStore(() => now, () => ({ clans: [SAMPLE_CLAN], players: [] }));
+      const games = memoryGameStore(() => now, () => ({ clans: [SAMPLE_CLAN], players: [], lineups: [] }));
       const lookup = createLookup({ store: { ...games, permit: async () => ({ ok: true }) }, connector: sampleConnector(names, 0, () => now), now: () => now });
       step = lookup.step;
       app = createApp({ store: await makeStore(), now: () => now, lookup, getUser });
@@ -414,6 +415,54 @@ describe.each(backends)("%s", (backend, makeStore) => {
       expect(tries).toEqual([...Array(10).fill(200), 409]);
     });
   });
+  describe("with a clan to face", () => {
+    let step: () => Promise<number>;
+    let clan: string;
+    const battle = async (who = "maya", start = WAR) => (await call<BattleView>(who, "GET", `${clan}/wars/${start}/battle`)).body;
+    const link = (who: string, id: string | null, start = WAR) => status(who, "PUT", `${clan}/wars/${start}/battle`, { id });
+    const settle = async () => { for (let i = 0; i < 10; i++) await step(); };
+    beforeEach(async () => {
+      const store = await makeStore();
+      const lookup = createLookup({ store: { ...memoryGameStore(() => now, () => ({ clans: [], players: [], lineups: [] })), permit: async () => ({ ok: true }) }, connector: sampleConnector(["Olivia", "Rook", "Quill"], 0, () => now), now: () => now });
+      step = lookup.step;
+      app = createApp({ store, now: () => now, lookup, getUser });
+      ({ clan } = await setUp());
+    });
+    it("predicts the brawl from both clans, for everyone in the clan", async () => {
+      expect(await battle()).toMatchObject({ on: true, id: null, needsOurs: true, odds: null });
+      expect(await link("maya", SAMPLE_RIVAL)).toBe(403);
+      expect(await link("liam", "nonsense")).toBe(400);
+      expect(await link("liam", `https://source.test/live/clan.html#k=${SAMPLE_RIVAL}`)).toBe(200);
+      expect(await battle()).toMatchObject({ id: SAMPLE_RIVAL, needsOurs: true, updating: true, odds: null });
+      await settle();
+      expect(await battle()).toMatchObject({ needsOurs: true, theirs: { name: "Grimhollow", members: 11, war: { damage: 24, health: 22 } }, ours: null, odds: null });
+      expect((await call("maya", "GET", `${clan}/wars/${WAR}`)).body).toMatchObject({ opponent: "Grimhollow" });
+      await call("olivia", "PUT", `${clan}/game`, { id: SAMPLE_CLAN });
+      await battle();
+      await settle();
+      const { ours, odds, updating } = await battle();
+      expect(updating).toBe(false);
+      expect(ours).toMatchObject({ name: "Emberwake", unseen: 0, strongest: { name: "Olivia" } });
+      expect(odds!.win + odds!.lose).toBeLessThanOrEqual(1);
+      expect((await battle("olivia")).odds).toEqual(odds);
+      expect(await status("stranger", "GET", `${clan}/wars/${WAR}/battle`)).toBe(404);
+      expect(await link("liam", SAMPLE_CLAN)).toBe(400);
+    });
+    it("keeps the link to one war, and through a change of the scores", async () => {
+      await link("liam", SAMPLE_RIVAL);
+      await call("liam", "PUT", `${clan}/wars/${WAR}`, { opponent: "Ashfall", days: {} });
+      await settle();
+      expect((await battle()).id).toBe(SAMPLE_RIVAL);
+      expect((await call("maya", "GET", `${clan}/wars/${WAR}`)).body).toMatchObject({ opponent: "Ashfall" });
+      const next = new Date(Date.parse(WAR) + 7 * 86_400_000).toISOString().slice(0, 10);
+      expect((await battle("maya", next)).id).toBeNull();
+      expect(await link("liam", null)).toBe(200);
+      expect(await battle()).toMatchObject({ id: null, odds: null });
+      const old = new Date(Date.parse(WAR) - 14 * 86_400_000).toISOString().slice(0, 10);
+      expect(await link("liam", SAMPLE_RIVAL, old)).toBe(409);
+    });
+  });
+
   it("has nothing about the game while the site isn't connected", async () => {
     const { clan } = await setUp();
     expect((await call("olivia", "GET", `${clan}/game`)).body).toMatchObject({ on: false });

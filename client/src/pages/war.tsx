@@ -6,6 +6,7 @@ import { dayMiddle, dayWindow, hoursBetween, warDayNumber, warStart } from "@sha
 import { ACTIONS, WAR_DAYS, type ResourceDay, type WarDay } from "@shared/war/data";
 import { scoreMember } from "@shared/war/engine";
 import { ACTION_ICON, Field, Loading, NumberInput, PageHeader, Problem } from "@/components/bits";
+import { BattleCard } from "@/components/battle";
 import { useCurrentClan } from "@/components/shell";
 import { WarTrack } from "@/components/track";
 import { Button } from "@/components/ui/button";
@@ -55,6 +56,8 @@ export function WarPage() {
           <WarTrack war={war} now={now} />
         </CardContent>
       </Card>
+
+      <BattleCard start={start} />
 
       {myCalls.map((plan) => <CallCard key={plan.day} plan={plan} memberId={clan.memberId} now={now} />)}
 

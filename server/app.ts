@@ -15,6 +15,8 @@ import {
   roleSchema,
   updateClanSchema,
   warSchema,
+  type BattleSide,
+  type BattleView,
   type ClanDetail,
   type GameBuild,
   type GameClanView,
@@ -26,11 +28,12 @@ import {
   type Plan,
   type War,
 } from "../shared/api.js";
+import { brawlOdds, type BrawlOdds } from "../shared/war/brawl.js";
 import { hoursBetween, isWarStart } from "../shared/war/calendar.js";
 import { MAX_CLAN_MEMBERS, RESOURCE_DAYS, type ResourceDay } from "../shared/war/data.js";
 import { scoreMember, type ClanTech } from "../shared/war/engine.js";
 import { emptyResources, resourcesSchema } from "../shared/war/resources.js";
-import type { Copy } from "./game/gameStore.js";
+import { WAR_OVER_MS, type Copy } from "./game/gameStore.js";
 import type { Lookup } from "./game/lookup.js";
 import type { Picture } from "./game/pictures.js";
 import type { InviteRow, MemberRow, PlanRow, ResourceRow, Store } from "./store.js";
@@ -435,7 +438,7 @@ export function createApp({ store, getUser, now = () => new Date(), lookup, pict
   clan.get("/wars/:start", async (c) => {
     const start = warParam(c);
     const row = await store.war(c.var.member.clanId, start);
-    const war: War = row ? { ...row, updatedAt: row.updatedAt.toISOString() } : { start, opponent: "", days: {}, updatedAt: null };
+    const war: War = row ? { start: row.start, opponent: row.opponent, days: row.days, updatedAt: row.updatedAt.toISOString() } : { start, opponent: "", days: {}, updatedAt: null };
     return c.json(war);
   });
   clan.put("/wars/:start", async (c) => {
@@ -443,6 +446,67 @@ export function createApp({ store, getUser, now = () => new Date(), lookup, pict
     const start = warParam(c);
     const war = await body(c, warSchema);
     await store.saveWar(c.var.member.clanId, { start, opponent: war.opponent, days: war.days as War["days"] });
+    return c.json({ ok: true });
+  });
+
+  /* The brawl on Day 6, played out from both clans' builds. The clan faced belongs to one war. */
+  const toSide = (copy: Copy<"lineup"> | undefined): BattleSide | null => {
+    if (!copy?.data) return null;
+    const { name, server, members, fighters, others, war, techAsOf } = copy.data;
+    const all: { name: string | null; power: number }[] = [...fighters.map(({ name, power }) => ({ name, power })), ...others.map((power) => ({ name: null, power }))];
+    const strongest = all.reduce((a, b) => (b.power > a.power ? b : a), { name: null, power: 0 });
+    return { name, server, members, war, techAsOf, strongest, unseen: others.length, power: all.reduce((sum, p) => sum + p.power, 0), ...ages(copy) };
+  };
+  /** Playing it out takes a second, so the answer is kept until either clan's record changes. */
+  const played = new Map<string, Promise<BrawlOdds>>();
+  function play(ours: Copy<"lineup">, theirs: Copy<"lineup">) {
+    const key = [ours, theirs].map((c) => [c.id, c.data!.asOf ?? +c.fetchedAt, c.data!.techAsOf].join()).join("/");
+    let odds = played.get(key);
+    if (!odds) {
+      // With one side's war tech unknown, both count as equal in it.
+      const none = { damage: 0, health: 0 };
+      const lineup = (a: Copy<"lineup">, b: Copy<"lineup">) => ({ ...a.data!, war: a.data!.war ?? b.data!.war ?? none });
+      odds = brawlOdds(lineup(ours, theirs), lineup(theirs, ours));
+      odds.catch(() => played.delete(key));
+      played.set(key, odds);
+      if (played.size > 100) played.delete(played.keys().next().value!);
+    }
+    return odds;
+  }
+  async function battle(clanId: string, start: string, refresh = false): Promise<BattleView> {
+    const view: BattleView = { on: Boolean(lookup?.lineups), id: null, needsOurs: false, missing: null, updating: false, stuck: false, ours: null, theirs: null, odds: null };
+    if (!lookup?.lineups) return view;
+    const [row, war] = await Promise.all([store.clan(clanId), store.war(clanId, start)]);
+    view.needsOurs = !row?.gameId;
+    view.id = war?.opponentGameId ?? null;
+    // Wars that are over have no lineups any more.
+    if (!view.id || +now() - Date.parse(start) >= WAR_OVER_MS) return view;
+    await store.sawGame(clanId);
+    const { copies, waiting, stuck } = await lookup.battle([view.id, ...(row!.gameId ? [row!.gameId] : [])], { refresh });
+    const ours = copies.find((c) => c.id === row!.gameId);
+    const theirs = copies.find((c) => c.id === view.id);
+    Object.assign(view, { updating: waiting.length > 0, stuck, ours: toSide(ours), theirs: toSide(theirs), missing: theirs?.data === null ? "theirs" : ours?.data === null ? "ours" : null });
+    if (theirs?.data && !war!.opponent) await store.nameOpponent(clanId, start, theirs.data.name.slice(0, 40));
+    if (ours?.data && theirs?.data) view.odds = await play(ours, theirs);
+    return view;
+  }
+  clan.get("/wars/:start/battle", async (c) => c.json(await battle(c.var.member.clanId, warParam(c))));
+  clan.post("/wars/:start/battle/refresh", async (c) => {
+    needLeader(c);
+    needLookup();
+    return c.json(await battle(c.var.member.clanId, warParam(c), true));
+  });
+  clan.put("/wars/:start/battle", async (c) => {
+    needLeader(c);
+    needLookup();
+    const start = warParam(c);
+    const { id } = await body(c, gameClanSchema);
+    const { clanId } = c.var.member;
+    const [row, war] = await Promise.all([store.clan(clanId), store.war(clanId, start)]);
+    if (id && id === row!.gameId) throw new ApiError(400, "That's your own clan. Paste the link to the clan you're facing.");
+    if (+now() - Date.parse(start) >= WAR_OVER_MS) throw new ApiError(409, "That war is over.");
+    if (id && war?.opponentGameId !== id) slowDown(c.var.user.id);
+    if ((war?.opponentGameId ?? null) !== id) await store.linkOpponent(clanId, start, id);
     return c.json({ ok: true });
   });
 

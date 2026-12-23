@@ -45,11 +45,49 @@ const player = z
     }),
   );
 
+/** Weapons that reach far. In a lineup a weapon is its age and its place in that age. */
+const RANGED = new Set(
+  "0_1 0_5 1_4 2_0 2_1 3_0 3_5 3_6 4_0 4_4 5_1 5_4 6_3 6_4 7_0 7_1 7_4 8_0 8_1 9_4 9_5 10_2 10_5 11_4 12_0".split(" ").map((id) => id.replace("_", "_Weapon_")),
+);
+const bonus = z.number().min(-1).max(100).catch(0).default(0);
+const bonuses = z.object({
+  AttackSpeed: bonus, CriticalChance: bonus, CriticalMulti: bonus, DoubleDamageChance: bonus, BlockChance: bonus, LifeSteal: bonus,
+  HealthRegen: bonus, NthAttackDamageMulti: bonus, AttackRange: bonus, MoveSpeed: bonus,
+});
+const amount = z.number().min(0);
+/** Key, name, power, weapon, damage, health, bonuses, and more we don't use. */
+const fighter = z.tuple([text, text, amount, z.string().nullable(), amount, amount, bonuses], z.unknown());
+const lineup = z
+  .object({
+    name: text, server: z.number().int().min(1).max(MAX_SERVER).nullable().catch(null), n: z.number().int().min(0).max(200),
+    war: z.tuple([z.number().min(0).max(1_000), z.number().min(0).max(1_000)]).nullable().catch(null), war_at: time,
+    members: z.array(z.unknown()).max(200), others: z.array(amount).max(200).catch([]), at: time,
+  })
+  .transform((c): GameData["lineup"] => {
+    const fighters: GameData["lineup"]["fighters"] = [];
+    const others = [...c.others];
+    for (const item of c.members) {
+      const { data } = fighter.safeParse(item);
+      if (data) {
+        const [, name, power, weapon, damage, health, b] = data;
+        fighters.push({
+          name, power, damage, health, ranged: weapon !== null && RANGED.has(weapon),
+          attackSpeed: b.AttackSpeed, critChance: b.CriticalChance, critDamage: b.CriticalMulti, doubleChance: b.DoubleDamageChance, blockChance: b.BlockChance,
+          lifesteal: b.LifeSteal, regen: b.HealthRegen, fifthAttack: b.NthAttackDamageMulti, range: b.AttackRange, moveSpeed: b.MoveSpeed,
+        });
+      } else if (Array.isArray(item) && typeof item[2] === "number" && item[2] >= 0) others.push(item[2]);
+    }
+    return { name: c.name, server: c.server, members: c.n, fighters, others, war: c.war && { damage: c.war[0], health: c.war[1] }, techAsOf: c.war_at, asOf: c.at };
+  });
+const SHAPES = { clan, player, lineup };
+
 /** Reads saved records, one file each. The addresses hold {key} where the record's key goes, and stay out of this repository. */
-export function recordsConnector(addresses: Record<GameKind, string>, request: typeof fetch = fetch): GameConnector {
+export function recordsConnector(addresses: Record<"clan" | "player", string> & { lineup?: string }, request: typeof fetch = fetch): GameConnector {
   return {
     async read(kind, id, signal) {
-      const response = await request(addresses[kind].replace("{key}", encodeURIComponent(id)), {
+      const address = addresses[kind];
+      if (!address) throw new GameUnreadable(`No address for a ${kind}`);
+      const response = await request(address.replace("{key}", encodeURIComponent(id)), {
         headers: { accept: "application/json", "user-agent": "Warchest" },
         signal,
         redirect: "error",
@@ -62,7 +100,7 @@ export function recordsConnector(addresses: Record<GameKind, string>, request: t
       if (!response.ok) throw new Error(`The source answered ${status}`);
       const body: unknown = await response.json();
       if (typeof body === "object" && body !== null && "hidden" in body && body.hidden) throw new GameNotFound();
-      const parsed = (kind === "clan" ? clan : player).safeParse(body);
+      const parsed = SHAPES[kind].safeParse(body);
       if (!parsed.success) throw new GameUnreadable(`The source sent a ${kind} we can't read: ${parsed.error.issues[0]?.path.join(".")}`);
       return parsed.data as GameData[typeof kind];
     },

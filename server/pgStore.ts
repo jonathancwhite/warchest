@@ -176,13 +176,24 @@ export function pgStore(pool: pg.Pool): Store {
     },
 
     war: (clanId, start) =>
-      one<WarRow>('SELECT start, opponent, days, updated_at AS "updatedAt" FROM wars WHERE clan_id = $1 AND start = $2', [clanId, start]),
+      one<WarRow>('SELECT start, opponent, opponent_game_id AS "opponentGameId", days, updated_at AS "updatedAt" FROM wars WHERE clan_id = $1 AND start = $2', [clanId, start]),
     async saveWar(clanId, war) {
       await pool.query(
         `INSERT INTO wars (clan_id, start, opponent, days) VALUES ($1, $2, $3, $4)
          ON CONFLICT (clan_id, start) DO UPDATE SET opponent = EXCLUDED.opponent, days = EXCLUDED.days, updated_at = now()`,
         [clanId, war.start, war.opponent, JSON.stringify(war.days)],
       );
+    },
+    async linkOpponent(clanId, start, gameId) {
+      // The time stays: it says when the scores were saved.
+      await pool.query(
+        `INSERT INTO wars (clan_id, start, opponent_game_id) VALUES ($1, $2, $3)
+         ON CONFLICT (clan_id, start) DO UPDATE SET opponent = CASE WHEN EXCLUDED.opponent_game_id IS NULL THEN wars.opponent ELSE '' END, opponent_game_id = EXCLUDED.opponent_game_id`,
+        [clanId, start, gameId],
+      );
+    },
+    async nameOpponent(clanId, start, name) {
+      await pool.query("UPDATE wars SET opponent = $3 WHERE clan_id = $1 AND start = $2 AND opponent = ''", [clanId, start, name]);
     },
 
     async plans(clanId, start) {
