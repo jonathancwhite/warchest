@@ -1,3 +1,4 @@
+import type { Role } from "../shared/api.js";
 import type { ClanRow, InviteRow, MemberRow, PlanRow, ResourceRow, Store, WarRow } from "./store.js";
 
 const id = () => crypto.randomUUID();
@@ -76,15 +77,24 @@ export function memoryStore(clock: () => Date = () => new Date()): Store {
     },
     async updateMember(memberId, patch) {
       const m = members.get(memberId);
-      if (m) Object.assign(m, patch);
+      if (!m || (patch.role && m.role === "owner")) return false;
+      Object.assign(m, patch);
+      return true;
     },
-    async removeMember(memberId) {
+    async removeMember(memberId, roles) {
+      const m = members.get(memberId);
+      if (!m || !(roles as Role[]).includes(m.role)) return false;
       members.delete(memberId);
       resources.delete(memberId);
+      return true;
     },
-    async transferOwner(_clanId, fromId, toId) {
-      members.get(fromId)!.role = "leader";
-      members.get(toId)!.role = "owner";
+    async transferOwner(clanId, fromId, toId) {
+      const from = members.get(fromId);
+      const to = members.get(toId);
+      if (from?.clanId !== clanId || from.role !== "owner" || to?.clanId !== clanId || to.userId === null) return false;
+      from.role = "leader";
+      to.role = "owner";
+      return true;
     },
     async resources(clanId) {
       return copy(inClan(clanId).flatMap((m) => resources.get(m.id) ?? []));

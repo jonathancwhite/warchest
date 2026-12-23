@@ -31,6 +31,7 @@ async function call<T = unknown>(who: string, method: string, path: string, json
 const pause = () => new Promise((resolve) => setTimeout(resolve, 12_000));
 
 let clan = "";
+let boss = "owner";
 try {
   check((await call("nobody", "GET", "/health")).status === 200, "the site answers");
   for (const who of ["owner", "leader", "member", "outsider"]) {
@@ -63,6 +64,15 @@ try {
     check((await call<Plan[]>("member", "GET", `${clan}/wars/${start}/plans`)).body[0]?.callUps.length === 1, "the member sees their orders");
   }
 
+  const maya = `${clan}/members/${id("member")}`;
+  check((await call("leader", "POST", `${maya}/owner`)).status === 403, "a leader can't transfer the clan");
+  check((await call("owner", "POST", `${clan}/members/${id("leader")}/owner`)).status === 200, "the owner transfers the clan");
+  boss = "leader";
+  check((await call<ClanDetail>("owner", "GET", clan)).body.role === "leader", "and stays on as a leader");
+  check((await call("owner", "DELETE", `${clan}/members/${id("leader")}`)).status === 403, "no one can remove the owner");
+  check((await call("owner", "DELETE", maya)).status === 200, "a leader removes a member");
+  check((await call("member", "GET", clan)).status === 404, "who loses access right away");
+
   const browser = await browserType.launch({ executablePath: await chromium.executablePath(), args: chromium.args.filter((a) => a !== "--single-process"), headless: true });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const [name, ...value] = cookies.get("leader")!.split("=");
@@ -79,7 +89,7 @@ try {
 } catch (error) {
   problems.push(String(error));
 } finally {
-  if (clan) check((await call("owner", "DELETE", clan)).status === 200, "the test clan is deleted");
+  if (clan) check((await call(boss, "DELETE", clan)).status === 200, "the test clan is deleted");
   for (const who of cookies.keys()) if (who !== "nobody") check((await call(who, "POST", "/auth/delete-user", { password })).status === 200, `the ${who} test account is deleted`);
 }
 console.log(problems.length ? `\n${problems.length} problems:\n${problems.join("\n")}` : "\nAll good");

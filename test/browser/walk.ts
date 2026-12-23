@@ -196,6 +196,28 @@ await leader.goto(`${APP}/c/${clanId}`);
 await leader.locator("html").evaluate((el) => el.classList.remove("dark"));
 await shot(leader, "war-light-desktop", true);
 
+// Handing the clan over, and removing people.
+await owner.goto(`${APP}/c/${new URL(owner.url()).pathname.split("/")[2]}/clan`);
+await owner.getByLabel("New owner").selectOption({ label: "Tamsin (leader)" });
+await shot(owner, "clan-desktop", true);
+await owner.getByRole("button", { name: "Transfer", exact: true }).click();
+await owner.getByRole("heading", { name: "Make Tamsin the owner?" }).waitFor();
+await shot(owner, "transfer-desktop");
+await owner.getByRole("button", { name: "Make Tamsin the owner" }).click();
+await owner.getByText("You're a leader here.").waitFor();
+check((await owner.getByText("Transfer ownership").count()) === 0, "the clan is transferred, and the old owner stays on as a leader");
+await owner.getByRole("link", { name: "Members" }).first().click();
+await owner.getByRole("button", { name: "Finch", exact: false }).filter({ visible: true }).first().click();
+await owner.getByRole("button", { name: "Remove from clan" }).click();
+await owner.getByRole("heading", { name: "Remove Finch?" }).waitFor();
+await shot(owner, "remove-desktop");
+await owner.getByRole("button", { name: "Remove", exact: true }).click();
+await owner.getByText("Finch was removed").waitFor();
+await settle(owner);
+check((await owner.getByRole("button", { name: "Manage Finch" }).count()) === 0, "a leader removes a player");
+await owner.getByRole("button", { name: "Tamsin", exact: false }).filter({ visible: true }).first().click();
+check((await owner.getByRole("button", { name: "Remove from clan" }).count()) === 0, "but not the owner");
+
 await browser.close();
 console.log(problems.length ? `\n${problems.length} problem(s):\n${problems.join("\n")}` : "\nAll good");
 process.exit(problems.length ? 1 : 0);

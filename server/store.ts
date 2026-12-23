@@ -57,10 +57,11 @@ export interface Store {
    * a leader added takes over that row. Fails when the clan is full or the invite is gone.
    */
   join(invite: InviteRow, userId: string, playerName: string, max: number): Promise<"ok" | "full" | "gone">;
-  updateMember(id: string, patch: { name?: string; role?: Role }): Promise<void>;
-  removeMember(id: string): Promise<void>;
-  /** The old owner becomes a leader. */
-  transferOwner(clanId: string, fromId: string, toId: string): Promise<void>;
+  /** False when nothing was changed: they are gone, or their role isn't one this may touch. */
+  updateMember(id: string, patch: { name?: string; role?: Role }): Promise<boolean>;
+  removeMember(id: string, roles: Exclude<Role, "owner">[]): Promise<boolean>;
+  /** The old owner becomes a leader, in the same step. False when either of them changed in the meantime. */
+  transferOwner(clanId: string, fromId: string, toId: string): Promise<boolean>;
 
   resources(clanId: string): Promise<ResourceRow[]>;
   resourcesFor(memberId: string): Promise<ResourceRow | null>;
