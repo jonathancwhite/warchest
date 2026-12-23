@@ -10,7 +10,9 @@ import {
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useSend } from "@/lib/api";
+import { ConfirmMember } from "@/pages/members";
 
 const bonus = (level = 0) => Math.min(level, CLAN_TECH.maxLevel) * CLAN_TECH.percentPerLevel + Math.max(0, level - CLAN_TECH.maxLevel) * CLAN_TECH.percentPerExtraLevel;
 
@@ -24,6 +26,7 @@ export function ClanPage() {
         <div className="space-y-6">
           <PlayerName key={clan.memberId} />
           {clan.role === "owner" && <Details key={clan.name + clan.tag} />}
+          {clan.role === "owner" && <HandOver />}
           <Leave />
         </div>
       </div>
@@ -117,6 +120,34 @@ function Details() {
   );
 }
 
+function HandOver() {
+  const clan = useCurrentClan();
+  const people = clan.members.filter((m) => m.id !== clan.memberId && m.onSite);
+  const [id, setId] = useState("");
+  const [asking, setAsking] = useState(false);
+  const chosen = people.find((m) => m.id === id);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Transfer ownership</CardTitle>
+        <CardDescription>{people.length > 0 ? "Hand the clan to another member. You'll stay on as a leader." : "You can hand the clan to another member once someone has joined with an account."}</CardDescription>
+      </CardHeader>
+      {people.length > 0 && (
+        <CardContent>
+          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); setAsking(true); }}>
+            <NativeSelect aria-label="New owner" className="min-w-0 flex-1" value={chosen ? id : ""} onChange={(e) => setId(e.target.value)}>
+              <option value="">Pick a member</option>
+              {people.map((m) => <option key={m.id} value={m.id}>{m.name}{m.role === "leader" ? " (leader)" : ""}</option>)}
+            </NativeSelect>
+            <Button type="submit" variant="secondary" disabled={!chosen}>Transfer</Button>
+          </form>
+          {chosen && <ConfirmMember member={chosen} ask={asking ? "owner" : null} onClose={() => setAsking(false)} />}
+        </CardContent>
+      )}
+    </Card>
+  );
+}
+
 function Leave() {
   const clan = useCurrentClan();
   const navigate = useNavigate();
@@ -126,7 +157,7 @@ function Leave() {
     <Card>
       <CardHeader>
         <CardTitle>{owner ? "Delete this clan" : "Leave this clan"}</CardTitle>
-        <CardDescription>{owner ? "Removes every member, their numbers and all plans, for good. To step down instead, make someone else the owner on the Members page." : "Your saved numbers here are deleted. You can join again with an invite."}</CardDescription>
+        <CardDescription>{owner ? "Removes every member, their numbers and all plans, for good. To step down instead, transfer ownership above." : "Your saved numbers here are deleted. You can join again with an invite."}</CardDescription>
       </CardHeader>
       <CardContent>
         <AlertDialog>

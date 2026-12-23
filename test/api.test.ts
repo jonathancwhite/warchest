@@ -36,7 +36,7 @@ beforeAll(async () => {
 });
 afterAll(() => pool?.end());
 
-describe.each(backends)("%s", (_name, makeStore) => {
+describe.each(backends)("%s", (backend, makeStore) => {
   let app: ReturnType<typeof createApp>;
   let now: Date;
   beforeEach(async () => {
@@ -123,10 +123,62 @@ describe.each(backends)("%s", (_name, makeStore) => {
     expect(await status("olivia", "GET", clan)).toBe(404);
   });
 
-  it("lets leaders remove plain members only", async () => {
+  it("has one owner after a transfer, and the old one can't do it again", async () => {
     const { clan, id } = await setUp();
+    // Two at once: one goes through, and the clan still has one owner.
+    const both = await Promise.all(["liam", "maya"].map((who) => status("olivia", "POST", `${clan}/members/${id(who)}/owner`)));
+    expect(both.filter((x) => x === 200)).toHaveLength(1);
+    const { members } = (await call<ClanDetail>("olivia", "GET", clan)).body;
+    expect(members.filter((m) => m.role === "owner")).toHaveLength(1);
+    expect(members.find((m) => m.name === "Olivia")!.role).toBe("leader");
+    expect(await status("olivia", "POST", `${clan}/members/${id("maya")}/owner`)).toBe(403);
+  });
+
+  it("keeps an owner when the new one leaves or is removed at the same moment", async () => {
+    for (const race of [["maya", "POST", "/leave"], ["liam", "DELETE", "/members/maya"], ["olivia", "PATCH", "/members/maya", { role: "leader" }]] as const) {
+      const { clan, id } = await setUp();
+      const [who, method, path, input] = race;
+      const answers = await Promise.all([
+        status("olivia", "POST", `${clan}/members/${id("maya")}/owner`),
+        status(who, method, clan + path.replace("maya", id("maya")), input),
+      ]);
+      for (const answer of answers) expect([200, 403, 404, 409]).toContain(answer);
+      const { members } = (await call<ClanDetail>("olivia", "GET", clan)).body;
+      expect(members.filter((m) => m.role === "owner")).toHaveLength(1);
+      await call(members.find((m) => m.role === "owner")!.name.toLowerCase(), "DELETE", clan);
+    }
+  });
+
+  it("lets leaders remove members and players, only the owner remove a leader, and no one the owner", async () => {
+    const { clan, invite, id } = await setUp();
+    await call("extra1", "POST", `/invites/${invite.code}/join`, { playerName: "Second" });
+    await call("olivia", "POST", `${clan}/members`, { names: ["Rook"] });
+    const now = async (name: string) => (await call<ClanDetail>("olivia", "GET", clan)).body.members.find((m) => m.name === name)!.id;
+    await call("olivia", "PATCH", `${clan}/members/${await now("Second")}`, { role: "leader" });
+
+    expect(await status("maya", "DELETE", `${clan}/members/${await now("Rook")}`)).toBe(403);
+    expect(await status("liam", "DELETE", `${clan}/members/${await now("Rook")}`)).toBe(200);
     expect(await status("liam", "DELETE", `${clan}/members/${id("maya")}`)).toBe(200);
-    expect(await status("maya", "GET", clan)).toBe(404);
+    expect(await status("liam", "DELETE", `${clan}/members/${await now("Second")}`)).toBe(403);
+    expect(await status("liam", "DELETE", `${clan}/members/${id("Olivia")}`)).toBe(403);
+    expect(await status("olivia", "DELETE", `${clan}/members/${await now("Second")}`)).toBe(200);
+    expect((await call<ClanDetail>("olivia", "GET", clan)).body.members.map((m) => m.name)).toEqual(["Olivia", "liam"]);
+  });
+
+  it("has the database refuse a clan with no owner", async () => {
+    const { clan, id } = await setUp();
+    if (backend !== "postgres") return;
+    await expect(pool!.query("DELETE FROM members WHERE id = $1", [id("Olivia")])).rejects.toThrow("A clan needs an owner");
+    await expect(pool!.query("UPDATE members SET role = 'leader' WHERE id = $1", [id("Olivia")])).rejects.toThrow("A clan needs an owner");
+    expect(await status("olivia", "DELETE", clan)).toBe(200);
+  });
+
+  it("shuts a removed leader out of everything at once", async () => {
+    const { clan, id } = await setUp();
+    expect(await status("liam", "GET", `${clan}/resources`)).toBe(200);
+    expect(await status("olivia", "DELETE", `${clan}/members/${id("liam")}`)).toBe(200);
+    for (const path of ["", "/resources", "/resources/me", "/invites", `/wars/${WAR}`, `/wars/${WAR}/plans`]) expect(await status("liam", "GET", clan + path)).toBe(404);
+    expect(await status("liam", "PUT", `${clan}/resources/me`, {})).toBe(404);
   });
 
   it("saves a member's own numbers and shows them to leaders", async () => {

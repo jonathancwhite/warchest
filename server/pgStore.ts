@@ -89,19 +89,30 @@ export function pgStore(pool: pg.Pool): Store {
         return "ok" as const;
       }),
     async updateMember(id, patch) {
-      await pool.query("UPDATE members SET name = COALESCE($2, name), role = COALESCE($3, role) WHERE id = $1", [
+      // The owner's role only changes by handing the clan over.
+      const { rowCount } = await pool.query("UPDATE members SET name = COALESCE($2, name), role = COALESCE($3, role) WHERE id = $1 AND ($3::text IS NULL OR role <> 'owner')", [
         id,
         patch.name ?? null,
         patch.role ?? null,
       ]);
+      return Boolean(rowCount);
     },
-    async removeMember(id) {
-      await pool.query("DELETE FROM members WHERE id = $1", [id]);
+    async removeMember(id, roles) {
+      const { rowCount } = await pool.query("DELETE FROM members WHERE id = $1 AND role = ANY($2::text[])", [id, roles]);
+      return Boolean(rowCount);
     },
     transferOwner: (clanId, fromId, toId) =>
       inTransaction(async (client) => {
-        await client.query("UPDATE members SET role = 'leader' WHERE id = $1 AND clan_id = $2 AND role = 'owner'", [fromId, clanId]);
-        await client.query("UPDATE members SET role = 'owner' WHERE id = $1 AND clan_id = $2", [toId, clanId]);
+        // One change at a time. Someone who stopped being the owner, or just left, stops it before anything changes.
+        await client.query("SELECT 1 FROM clans WHERE id = $1 FOR UPDATE", [clanId]);
+        const { rows } = await client.query<{ id: string }>(
+          "SELECT id FROM members WHERE clan_id = $1 AND ((id = $2 AND role = 'owner') OR (id = $3 AND user_id IS NOT NULL)) FOR UPDATE",
+          [clanId, fromId, toId],
+        );
+        if (rows.length !== 2) return false;
+        await client.query("UPDATE members SET role = 'leader' WHERE id = $1", [fromId]);
+        await client.query("UPDATE members SET role = 'owner' WHERE id = $1", [toId]);
+        return true;
       }),
 
     resources: (clanId) =>

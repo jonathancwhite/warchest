@@ -170,6 +170,8 @@ export function createApp({ store, getUser, now = () => new Date() }: AppOptions
     if (target.id === c.var.member.id) throw new ApiError(400, "Pick someone else");
     return target;
   };
+  /** Someone else changed it a moment before. */
+  const changed = () => new ApiError(409, "The clan just changed. Reload and try again.");
   const needAccount = (target: MemberRow) => {
     if (target.userId === null) throw new ApiError(409, `${target.name} hasn't joined with an account yet.`);
   };
@@ -211,7 +213,7 @@ export function createApp({ store, getUser, now = () => new Date() }: AppOptions
   });
   clan.post("/leave", async (c) => {
     if (c.var.member.role === "owner") throw new ApiError(409, "Make someone else the owner before you leave, or delete the clan.");
-    await store.removeMember(c.var.member.id);
+    if (!(await store.removeMember(c.var.member.id, ["leader", "member"]))) throw changed();
     return c.json({ ok: true });
   });
   clan.post("/members", async (c) => {
@@ -226,21 +228,22 @@ export function createApp({ store, getUser, now = () => new Date() }: AppOptions
     const { role } = await body(c, roleSchema);
     const target = await otherMember(c, c.req.param("id"));
     needAccount(target);
-    await store.updateMember(target.id, { role });
+    if (!(await store.updateMember(target.id, { role }))) throw changed();
     return c.json({ ok: true });
   });
   clan.delete("/members/:id", async (c) => {
     needLeader(c);
     const target = await otherMember(c, c.req.param("id"));
-    if (target.role !== "member") needOwner(c);
-    await store.removeMember(target.id);
+    if (target.role === "owner") throw new ApiError(403, "The owner can't be removed.");
+    if (target.role === "leader") needOwner(c);
+    if (!(await store.removeMember(target.id, c.var.member.role === "owner" ? ["leader", "member"] : ["member"]))) throw changed();
     return c.json({ ok: true });
   });
   clan.post("/members/:id/owner", async (c) => {
     needOwner(c);
     const target = await otherMember(c, c.req.param("id"));
     needAccount(target);
-    await store.transferOwner(c.var.member.clanId, c.var.member.id, target.id);
+    if (!(await store.transferOwner(c.var.member.clanId, c.var.member.id, target.id))) throw changed();
     return c.json({ ok: true });
   });
 

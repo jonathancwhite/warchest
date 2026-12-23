@@ -158,7 +158,7 @@ function Stockpiles({ resources }: { resources: MemberResources[] }) {
       </Card>
 
       <Dialog open={Boolean(shown)} onOpenChange={(next) => !next && setOpen(null)}>
-        {shown && <Detail member={shown.member} saved={shown.saved} now={+now} />}
+        {shown && <Detail member={shown.member} saved={shown.saved} now={+now} onRemoved={() => setOpen(null)} />}
       </Dialog>
     </>
   );
@@ -203,8 +203,9 @@ function Pills({ title, items }: { title: string; items: { rarity: Rarity; text:
 }
 const counted = (counts: Record<Rarity, number | null>) => RARITIES.filter((x) => counts[x]).map((rarity) => ({ rarity, text: `${full(counts[rarity]!)} ${rarityName(rarity)}` }));
 
-function Detail({ member, saved, now }: { member: Member; saved: MemberResources; now: number }) {
+function Detail({ member, saved, now, onRemoved }: { member: Member; saved: MemberResources; now: number; onRemoved: () => void }) {
   const clan = useCurrentClan();
+  const [removing, setRemoving] = useState(false);
   const r = saved.data;
   return (
     <DialogContent className="sm:max-w-lg">
@@ -250,7 +251,13 @@ function Detail({ member, saved, now }: { member: Member; saved: MemberResources
           </dl>
         </div>
       )}
-      {member.id !== clan.memberId && <Button asChild variant="outline"><Link to={`/c/${clan.id}/members/${member.id}`}><PencilLine /> Fill in for {member.name}</Link></Button>}
+      {member.id !== clan.memberId && (
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button asChild variant="outline" className="sm:flex-1"><Link to={`/c/${clan.id}/members/${member.id}`}><PencilLine /> Fill in for {member.name}</Link></Button>
+          {mayRemove(clan, member) && <Button variant="outline" className="text-destructive" onClick={() => setRemoving(true)}><UserMinus /> Remove from clan</Button>}
+        </div>
+      )}
+      <ConfirmMember member={member} ask={removing ? "remove" : null} onClose={() => setRemoving(false)} onRemoved={onRemoved} />
     </DialogContent>
   );
 }
@@ -289,7 +296,7 @@ function MemberMenu({ member }: { member: Member }) {
   const navigate = useNavigate();
   const path = `/clans/${clan.id}/members/${member.id}`;
   const owner = clan.role === "owner";
-  const mayRemove = owner || member.role === "member";
+  const removable = mayRemove(clan, member);
   if (member.id === clan.memberId) return <span className="block size-9" />;
   return (
     <>
@@ -303,30 +310,45 @@ function MemberMenu({ member }: { member: Member }) {
             <DropdownMenuItem onSelect={() => send.mutate({ path, method: "PATCH", json: { role: "member" } }, { onSuccess: () => toast.success(`${member.name} is a member again`) })}><ShieldOff /> Remove as leader</DropdownMenuItem>
           ))}
           {owner && member.onSite && <DropdownMenuItem onSelect={() => setAsk("owner")}><Crown /> Make the owner</DropdownMenuItem>}
-          {mayRemove && <DropdownMenuSeparator />}
-          {mayRemove && <DropdownMenuItem variant="destructive" onSelect={() => setAsk("remove")}><UserMinus /> Remove from clan</DropdownMenuItem>}
+          {removable && <DropdownMenuSeparator />}
+          {removable && <DropdownMenuItem variant="destructive" onSelect={() => setAsk("remove")}><UserMinus /> Remove from clan</DropdownMenuItem>}
         </DropdownMenuContent>
       </DropdownMenu>
-      <AlertDialog open={ask !== null} onOpenChange={(open) => !open && setAsk(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{ask === "owner" ? `Make ${member.name} the owner?` : `Remove ${member.name}?`}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {ask === "owner" ? "You'll stay on as a leader. Only the new owner can give it back." : "Their saved numbers are deleted here. They can join again with an invite."}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep as is</AlertDialogCancel>
-            <AlertDialogAction
-              className={ask === "remove" ? buttonVariants({ variant: "destructive" }) : undefined}
-              onClick={() => send.mutate(ask === "owner" ? { path: `${path}/owner` } : { path, method: "DELETE" }, { onSuccess: () => toast.success(ask === "owner" ? `${member.name} owns the clan now` : `${member.name} was removed`) })}
-            >
-              {ask === "owner" ? "Make owner" : "Remove"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmMember member={member} ask={ask} onClose={() => setAsk(null)} />
     </>
+  );
+}
+
+export const mayRemove = (clan: { role: Role; memberId: string; leads: boolean }, member: Member) =>
+  member.id !== clan.memberId && (clan.role === "owner" ? member.role !== "owner" : clan.leads && member.role === "member");
+
+/** The last look before someone is removed, or made the owner. */
+export function ConfirmMember({ member, ask, onClose, onRemoved }: { member: Member; ask: "remove" | "owner" | null; onClose: () => void; onRemoved?: () => void }) {
+  const clan = useCurrentClan();
+  // Keeps its words while it closes.
+  const [last, setLast] = useState(ask);
+  if (ask && ask !== last) setLast(ask);
+  // These run on the hook, because a removed member's row is gone before the call is over.
+  const send = useSend({ done: last === "owner" ? `${member.name} owns the clan now` : `${member.name} was removed`, onDone: () => last === "remove" && onRemoved?.() });
+  const path = `/clans/${clan.id}/members/${member.id}`;
+  const go = () => send.mutate(last === "owner" ? { path: `${path}/owner` } : { path, method: "DELETE" });
+  return (
+    <AlertDialog open={ask !== null} onOpenChange={(open) => !open && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{last === "owner" ? `Make ${member.name} the owner?` : `Remove ${member.name}?`}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {last === "owner"
+              ? `${member.name} will run ${clan.name} from now on. You'll stay on as a leader, and only they can give it back.`
+              : `${member.onSite ? "They lose access to the clan right away, and their" : "Their"} saved numbers are deleted. They can join again with an invite link that still works.`}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep as is</AlertDialogCancel>
+          <AlertDialogAction className={last === "remove" ? buttonVariants({ variant: "destructive" }) : undefined} onClick={go}>{last === "owner" ? `Make ${member.name} the owner` : "Remove"}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 
