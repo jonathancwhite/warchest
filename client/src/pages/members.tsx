@@ -7,6 +7,7 @@ import type { Invite, Member, MemberResources, Role } from "@shared/api";
 import { MAX_CLAN_MEMBERS, RARITIES, skillCost, SKILLS, type Rarity } from "@shared/war/data";
 import { leftBlank, oldSkillTotals, skillTotal, totalOf, type ResourceGroup, type Resources } from "@shared/war/resources";
 import { GROUP_ICON, Initials, Loading, PageHeader, Problem, RARITY_DOT, RoleBadge, rarityName } from "@/components/bits";
+import { GameClanCard } from "@/components/game";
 import { useCurrentClan } from "@/components/shell";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -52,6 +53,7 @@ export function MembersPage() {
       <PageHeader title="Members" action={clan.leads && <div className="flex flex-wrap gap-2"><AddPlayers /><InviteDialog /></div>}>
         {clan.members.length} of {MAX_CLAN_MEMBERS} places taken.{clan.leads ? " Tap a name to see everything they have." : " Only your leaders can see what each person has."}
       </PageHeader>
+      {clan.leads && <GameClanCard />}
       {clan.leads ? (
         error && !data ? <Problem message={error.message} retry={() => void refetch()} /> : data ? <Stockpiles resources={data} /> : <Loading />
       ) : (

@@ -10,6 +10,7 @@ import {
 import { levelUp, scoreMember, skillUpgrades } from "@shared/war/engine";
 import { oldSkillTotals, skillTotal, totalOf, type ResourceGroup, type Resources } from "@shared/war/resources";
 import { Field, GROUP_ICON, Loading, NumberInput, PageHeader, Problem, RARITY_DOT, rarityName, StockInput } from "@/components/bits";
+import { GameBuildCard } from "@/components/game";
 import { Screenshots } from "@/components/screenshots";
 import { useCurrentClan } from "@/components/shell";
 import { Button } from "@/components/ui/button";
@@ -75,6 +76,10 @@ function ResourceForm({ saved, updatedAt, reportedBy, other }: { saved: Resource
   };
   const send = useSend({ done: other ? `Saved for ${other.name}.` : "Saved. Your leaders can see it now.", onDone: () => setDirty(false) });
   const save = () => send.mutate({ path: `/clans/${clan.id}/resources/${other?.id ?? "me"}`, method: "PUT", json: r }, { onSuccess: () => { if (other) void navigate(`/c/${clan.id}/members`); } });
+  const fillIn = (changes: Partial<Resources>) => {
+    setR((prev) => ({ ...prev, ...changes }));
+    setDirty(true);
+  };
   const parts = { r, set };
 
   return (
@@ -83,7 +88,7 @@ function ResourceForm({ saved, updatedAt, reportedBy, other }: { saved: Resource
         title={other ? `${other.name}'s resources` : "My resources"}
         action={
           <div className="flex flex-wrap gap-2">
-            <Screenshots r={r} onFill={(changes) => { setR((prev) => ({ ...prev, ...changes })); setDirty(true); }} />
+            <Screenshots r={r} onFill={fillIn} />
             {updatedAt && !dirty && <Button type="button" variant="outline" disabled={send.isPending} onClick={save}><Check /> Nothing has changed</Button>}
           </div>
         }
@@ -98,6 +103,7 @@ function ResourceForm({ saved, updatedAt, reportedBy, other }: { saved: Resource
         }}
       >
         <div className="min-w-0 space-y-6">
+          <GameBuildCard memberId={other?.id ?? clan.memberId} own={!other} r={r} onFill={fillIn} />
           <Skills {...parts} />
           <Eggs {...parts} />
           <Section title="Hatched pets" note="Count single pets, not rows. Five make one inventory row. They score when merged, on Days 3 and 5." total={totalOf(r.pets)}>

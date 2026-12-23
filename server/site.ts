@@ -6,11 +6,12 @@ import { secureHeaders } from "hono/secure-headers";
 import type pg from "pg";
 import { createApp } from "./app.js";
 import { createAuth, hasDiscord } from "./auth.js";
+import type { Lookup } from "./game/lookup.js";
 import { canSendMail } from "./mail.js";
 import { pgStore } from "./pgStore.js";
 
 /** The whole site: sign-in, the API and the built pages. */
-export function createSite(pool: pg.Pool, clientDir = "dist/client") {
+export function createSite(pool: pg.Pool, { clientDir = "dist/client", lookup }: { clientDir?: string; lookup?: Lookup } = {}) {
   const auth = createAuth(pool);
   const site = new Hono();
   site.use(
@@ -36,6 +37,7 @@ export function createSite(pool: pg.Pool, clientDir = "dist/client") {
     "/",
     createApp({
       store: pgStore(pool),
+      lookup,
       getUser: async (request) => {
         const session = await auth.api.getSession({ headers: request.headers });
         return session ? { id: session.user.id, name: session.user.name, email: session.user.email } : null;

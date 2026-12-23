@@ -5,7 +5,7 @@ const id = () => crypto.randomUUID();
 const copy = <T>(value: T): T => structuredClone(value);
 
 /** Keeps everything in memory. For the demo and for quick tests, never for real clans. */
-export function memoryStore(clock: () => Date = () => new Date()): Store {
+export function memoryStore(clock: () => Date = () => new Date()): Store & { gameTies(): { clans: string[]; players: string[] } } {
   const clans = new Map<string, ClanRow>();
   const members = new Map<string, MemberRow>();
   const invites = new Map<string, InviteRow>();
@@ -17,9 +17,9 @@ export function memoryStore(clock: () => Date = () => new Date()): Store {
 
   return {
     async createClan({ name, tag, userId, playerName }) {
-      const clan: ClanRow = { id: id(), name, tag, tech: { actions: {}, days: {} } };
+      const clan: ClanRow = { id: id(), name, tag, tech: { actions: {}, days: {} }, gameId: null };
       clans.set(clan.id, clan);
-      const m: MemberRow = { id: id(), clanId: clan.id, userId, name: playerName, role: "owner", joinedAt: clock() };
+      const m: MemberRow = { id: id(), clanId: clan.id, userId, name: playerName, role: "owner", joinedAt: clock(), gameId: null };
       members.set(m.id, m);
       return copy(clan);
     },
@@ -55,7 +55,7 @@ export function memoryStore(clock: () => Date = () => new Date()): Store {
       const fresh = names.filter((name) => !taken.has(name.toLowerCase()) && taken.add(name.toLowerCase()));
       if (inClan(clanId).length + fresh.length > max) return "full";
       for (const name of fresh) {
-        const m: MemberRow = { id: id(), clanId, userId: null, name, role: "member", joinedAt: clock() };
+        const m: MemberRow = { id: id(), clanId, userId: null, name, role: "member", joinedAt: clock(), gameId: null };
         members.set(m.id, m);
       }
       return "ok";
@@ -70,7 +70,7 @@ export function memoryStore(clock: () => Date = () => new Date()): Store {
         return "ok";
       }
       if (inClan(invite.clanId).length >= max) return "full";
-      const m: MemberRow = { id: id(), clanId: invite.clanId, userId, name: playerName, role: "member", joinedAt: clock() };
+      const m: MemberRow = { id: id(), clanId: invite.clanId, userId, name: playerName, role: "member", joinedAt: clock(), gameId: null };
       members.set(m.id, m);
       live.uses += 1;
       return "ok";
@@ -96,6 +96,29 @@ export function memoryStore(clock: () => Date = () => new Date()): Store {
       to.role = "owner";
       return true;
     },
+    async linkClan(clanId, gameId) {
+      clans.get(clanId)!.gameId = gameId;
+      if (gameId === null) for (const m of inClan(clanId)) m.gameId = null;
+    },
+    async sawGame() {},
+    async linkMember(clanId, memberId, gameId) {
+      if (gameId !== null && inClan(clanId).some((m) => m.gameId === gameId && m.id !== memberId)) return false;
+      const m = members.get(memberId);
+      if (m?.clanId === clanId) m.gameId = gameId;
+      return true;
+    },
+    async addFromGame(clanId, players, max) {
+      const tied = new Set(inClan(clanId).map((m) => m.gameId));
+      const fresh = players.filter((p) => !tied.has(p.gameId));
+      if (inClan(clanId).length + fresh.length > max) return "full";
+      for (const { gameId, name } of fresh) {
+        const m: MemberRow = { id: id(), clanId, userId: null, name, role: "member", joinedAt: clock(), gameId };
+        members.set(m.id, m);
+      }
+      return "ok";
+    },
+    gameTies: () => ({ clans: [...clans.values()].flatMap((c) => c.gameId ?? []), players: [...members.values()].flatMap((m) => m.gameId ?? []) }),
+
     async resources(clanId) {
       return copy(inClan(clanId).flatMap((m) => resources.get(m.id) ?? []));
     },

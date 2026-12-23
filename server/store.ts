@@ -7,6 +7,8 @@ export interface ClanRow {
   name: string;
   tag: string;
   tech: ClanTech;
+  /** The key of the clan's record on forgemaster.pro, once a leader ties them together. */
+  gameId: string | null;
 }
 export interface MemberRow {
   id: string;
@@ -16,6 +18,8 @@ export interface MemberRow {
   name: string;
   role: Role;
   joinedAt: Date;
+  /** The key of the player's record on forgemaster.pro. */
+  gameId: string | null;
 }
 export interface InviteRow {
   id: string;
@@ -44,7 +48,7 @@ export type PlanRow = Omit<Plan, "spendAt" | "updatedAt"> & { spendAt: Date; upd
 export interface Store {
   createClan(input: { name: string; tag: string; userId: string; playerName: string }): Promise<ClanRow>;
   clan(id: string): Promise<ClanRow | null>;
-  updateClan(id: string, patch: Partial<Omit<ClanRow, "id">>): Promise<void>;
+  updateClan(id: string, patch: Partial<Pick<ClanRow, "name" | "tag" | "tech">>): Promise<void>;
   deleteClan(id: string): Promise<void>;
   clansFor(userId: string): Promise<{ clan: ClanRow; role: Role; members: number }[]>;
 
@@ -62,6 +66,15 @@ export interface Store {
   removeMember(id: string, roles: Exclude<Role, "owner">[]): Promise<boolean>;
   /** The old owner becomes a leader, in the same step. False when either of them changed in the meantime. */
   transferOwner(clanId: string, fromId: string, toId: string): Promise<boolean>;
+
+  /** Ties a clan to its record, or unties it and its members. */
+  linkClan(id: string, gameId: string | null): Promise<void>;
+  /** Notes that someone looked at the clan's game data, so it is kept up to date. */
+  sawGame(clanId: string): Promise<void>;
+  /** False when another member of the clan has this player. */
+  linkMember(clanId: string, memberId: string, gameId: string | null): Promise<boolean>;
+  /** Adds players from the game who aren't in the clan here. Ids already tied to someone are skipped. */
+  addFromGame(clanId: string, players: { gameId: string; name: string }[], max: number): Promise<"ok" | "full">;
 
   resources(clanId: string): Promise<ResourceRow[]>;
   resourcesFor(memberId: string): Promise<ResourceRow | null>;

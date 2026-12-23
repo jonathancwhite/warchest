@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { ClanDetail, Invite, Me, MemberResources, Plan, War } from "@shared/api";
+import type { ClanDetail, GameClanView, GamePlayerView, Invite, Me, MemberResources, Plan, War } from "@shared/api";
 
 /** The demo swaps these for an in-page copy of the server. */
 export const runtime = {
@@ -40,6 +40,15 @@ export const useMyResources = (clanId: string) =>
   useQuery({ queryKey: clanKey(clanId, "mine"), queryFn: () => api<MemberResources>(`/clans/${clanId}/resources/me`) });
 export const useAllResources = (clanId: string, enabled: boolean) =>
   useQuery({ queryKey: clanKey(clanId, "resources"), queryFn: () => api<MemberResources[]>(`/clans/${clanId}/resources`), enabled, refetchInterval: 60_000 });
+/** Asks again often while something is being read, and now and then otherwise. */
+const pace = (query: { state: { data?: { on: boolean; updating: boolean; stuck: boolean; buildsLeft?: number } } }) => {
+  const data = query.state.data;
+  return !data?.on ? (false as const) : (data.updating || data.buildsLeft) && !data.stuck ? 3_000 : 60_000;
+};
+export const useGameClan = (clanId: string, enabled: boolean) =>
+  useQuery({ queryKey: clanKey(clanId, "game"), queryFn: () => api<GameClanView>(`/clans/${clanId}/game`), enabled, refetchInterval: pace });
+export const useGamePlayer = (clanId: string, memberId: string) =>
+  useQuery({ queryKey: clanKey(clanId, "game", memberId), queryFn: () => api<GamePlayerView>(`/clans/${clanId}/game/members/${memberId}`), refetchInterval: pace });
 export const useWar = (clanId: string, start: string) =>
   useQuery({ queryKey: clanKey(clanId, "war", start), queryFn: () => api<War>(`/clans/${clanId}/wars/${start}`), refetchInterval: 60_000 });
 export const usePlans = (clanId: string, start: string) =>

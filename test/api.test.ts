@@ -1,11 +1,14 @@
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp, type AppUser } from "../server/app.js";
+import { memoryGameStore } from "../server/game/gameStore.js";
+import { createLookup } from "../server/game/lookup.js";
+import { SAMPLE_CLAN, sampleConnector, samplePlayer } from "../server/game/sample.js";
 import { memoryStore } from "../server/memoryStore.js";
 import { migrate } from "../server/migrate.js";
 import { pgStore } from "../server/pgStore.js";
 import type { Store } from "../server/store.js";
-import type { ClanDetail, Invite, MemberResources, Plan } from "../shared/api.js";
+import type { ClanDetail, GameClanView, GamePlayerView, Invite, MemberResources, Plan } from "../shared/api.js";
 
 const url = process.env.TEST_DATABASE_URL;
 const NOW = new Date("2026-12-23T18:00:00Z");
@@ -36,6 +39,11 @@ beforeAll(async () => {
 });
 afterAll(() => pool?.end());
 
+const getUser = async (request: Request): Promise<AppUser | null> => {
+  const id = request.headers.get("x-user");
+  return id ? { id, name: id, email: `${id}@example.com` } : null;
+};
+
 describe.each(backends)("%s", (backend, makeStore) => {
   let app: ReturnType<typeof createApp>;
   let now: Date;
@@ -44,10 +52,7 @@ describe.each(backends)("%s", (backend, makeStore) => {
     app = createApp({
       store: await makeStore(),
       now: () => now,
-      getUser: async (request): Promise<AppUser | null> => {
-        const id = request.headers.get("x-user");
-        return id ? { id, name: id, email: `${id}@example.com` } : null;
-      },
+      getUser,
     });
   });
 
@@ -304,5 +309,88 @@ describe.each(backends)("%s", (backend, makeStore) => {
     expect(await status("olivia", "DELETE", clan)).toBe(200);
     expect(await status("olivia", "GET", clan)).toBe(404);
     expect(await status(null, "GET", `/invites/${invite.code}`)).toBe(404);
+  });
+
+  describe("with the game connected", () => {
+    let step: () => Promise<number>;
+    const names = ["Olivia", "liam", "Quill", "Orrin", "Orrin"];
+    beforeEach(async () => {
+      const games = memoryGameStore(() => now, () => ({ clans: [SAMPLE_CLAN], players: [] }));
+      const lookup = createLookup({ store: games, connector: sampleConnector(names, 0, () => now), now: () => now });
+      step = lookup.step;
+      app = createApp({ store: await makeStore(), now: () => now, lookup, getUser });
+    });
+    const settle = async () => {
+      for (let i = 0; i < 20; i++) await step();
+    };
+    async function tied() {
+      const all = await setUp();
+      expect(await status("liam", "PUT", `${all.clan}/game`, { id: `https://source.test/live/clan.html#k=${SAMPLE_CLAN}` })).toBe(200);
+      expect((await call("liam", "GET", `${all.clan}/game`)).body).toMatchObject({ on: true, id: SAMPLE_CLAN, clan: null, updating: true });
+      await settle();
+      const view = async () => (await call<GameClanView>("olivia", "GET", `${all.clan}/game`)).body;
+      return { ...all, view };
+    }
+
+    it("shows a clan's roster to its leaders, and suggests who is who", async () => {
+      const { clan, id, view } = await tied();
+      expect(await status("maya", "GET", `${clan}/game`)).toBe(403);
+      expect(await status("maya", "PUT", `${clan}/game`, { id: "0".repeat(16) })).toBe(403);
+      for (const id of ["", "Guild:ABCDEFGHJK", "https://source.test/", `${SAMPLE_CLAN}0`]) expect(await status("liam", "PUT", `${clan}/game`, { id })).toBe(400);
+      expect(await status("stranger", "GET", `${clan}/game`)).toBe(404);
+      const { clan: game, players, updating, buildsLeft } = await view();
+      expect(game).toMatchObject({ name: "Emberwake", techPercent: 41.3, readAt: NOW.toISOString(), asOf: "2026-12-23T16:00:00.000Z" });
+      expect({ updating, buildsLeft }).toEqual({ updating: false, buildsLeft: 0 });
+      expect(players.map((p) => [p.name, p.memberId, p.sameName])).toEqual([
+        ["Olivia", null, id("Olivia")], ["liam", null, id("liam")], ["Quill", null, null], ["Orrin", null, null], ["Orrin", null, null],
+      ]);
+      // Builds are read only for players who are tied to someone here.
+      expect(players.every((p) => p.build === null)).toBe(true);
+    });
+    it("matches members, adds the rest, and never adds anyone twice", async () => {
+      const { clan, id, view } = await tied();
+      const [olivia, liam, ...rest] = (await view()).players;
+      const input = { match: [{ playerId: olivia!.id, memberId: id("Olivia") }, { playerId: liam!.id, memberId: id("liam") }], add: rest.map((p) => p.id) };
+      expect(await status("maya", "POST", `${clan}/game/match`, input)).toBe(403);
+      for (let i = 0; i < 2; i++) expect(await status("liam", "POST", `${clan}/game/match`, input)).toBe(200);
+      expect(await view()).toMatchObject({ buildsLeft: 5 });
+      await settle();
+      const { players } = await view();
+      expect(players.every((p) => p.memberId && p.build)).toBe(true);
+      expect(players[0]!.build).toMatchObject({ forgeLevel: 28, asOf: "2026-12-23T16:00:00.000Z" });
+      expect((await call<ClanDetail>("olivia", "GET", clan)).body.members.map((m) => m.name).sort()).toEqual(["Olivia", "Orrin", "Orrin", "Quill", "liam", "maya"]);
+    });
+    it("shows members their own build only, and changes nothing they saved", async () => {
+      const { clan, id } = await tied();
+      await call("maya", "PUT", `${clan}/resources/me`, { forgeLevel: 3 });
+      const { choices } = (await call<GamePlayerView>("maya", "GET", `${clan}/game/members/me`)).body;
+      expect(choices.map((p) => p.name)).toEqual(names);
+      expect(await status("maya", "PUT", `${clan}/game/members/me`, { id: samplePlayer(3) })).toBe(200);
+      expect((await call("maya", "GET", `${clan}/game/members/me`)).body).toMatchObject({ build: null, updating: true, choices: [] });
+      await settle();
+      expect((await call("maya", "GET", `${clan}/game/members/me`)).body).toMatchObject({ on: true, id: samplePlayer(3), build: { name: "Quill", forgeLevel: 26 } });
+      expect((await call("maya", "GET", `${clan}/resources/me`)).body).toMatchObject({ data: { forgeLevel: 3 } });
+      expect(await status("maya", "GET", `${clan}/game/members/${id("liam")}`)).toBe(403);
+      expect(await status("maya", "PUT", `${clan}/game/members/${id("liam")}`, { id: samplePlayer(1) })).toBe(403);
+      expect(await status("liam", "PUT", `${clan}/game/members/me`, { id: samplePlayer(3) })).toBe(409);
+      expect(await status("liam", "PUT", `${clan}/game/members/me`, { id: samplePlayer(99) })).toBe(409);
+      expect(await status("maya", "PUT", `${clan}/game/members/me`, { id: "no spaces" })).toBe(400);
+    });
+    it("forgets the matches when a clan is untied, and one person can only try so many clans", async () => {
+      const { clan, id, view } = await tied();
+      await call("olivia", "POST", `${clan}/game/match`, { match: [{ playerId: samplePlayer(1), memberId: id("Olivia") }] });
+      expect(await status("olivia", "PUT", `${clan}/game`, { id: null })).toBe(200);
+      expect(await view()).toMatchObject({ on: true, id: null, players: [] });
+      expect((await call("olivia", "GET", `${clan}/game/members/me`)).body).toMatchObject({ id: null, choices: [] });
+      const tries = [];
+      for (let i = 1; i <= 11; i++) tries.push(await status("olivia", "PUT", `${clan}/game`, { id: String(i).padStart(16, "0") }));
+      expect(tries).toEqual([...Array(10).fill(200), 409]);
+    });
+  });
+  it("has nothing about the game while the site isn't connected", async () => {
+    const { clan } = await setUp();
+    expect((await call("olivia", "GET", `${clan}/game`)).body).toMatchObject({ on: false });
+    expect(await status("olivia", "PUT", `${clan}/game`, { id: SAMPLE_CLAN })).toBe(404);
+    expect(await status("olivia", "PUT", `${clan}/game/members/me`, { id: samplePlayer(1) })).toBe(404);
   });
 });

@@ -4,6 +4,9 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { addSampleClan, SAMPLE_PEOPLE, type SampleCall } from "@shared/sample";
 import { createApp } from "../../server/app";
+import { memoryGameStore } from "../../server/game/gameStore";
+import { createLookup } from "../../server/game/lookup";
+import { SAMPLE_CLAN, sampleConnector } from "../../server/game/sample";
 import { memoryStore } from "../../server/memoryStore";
 import { App } from "./App";
 import { runtime } from "./lib/api";
@@ -16,8 +19,13 @@ import "./styles.css";
  */
 let clock: Date | null = null;
 let current = "leader";
+const store = memoryStore(() => clock ?? new Date());
+// An invented clan answers in place of forgemaster.pro.
+const lookup = createLookup({ store: memoryGameStore(() => new Date(), store.gameTies), connector: sampleConnector([...SAMPLE_PEOPLE.map((p) => p.name), "Quill", "Orrin"], 250) });
+lookup.start();
 const server = createApp({
-  store: memoryStore(() => clock ?? new Date()),
+  store,
+  lookup,
   now: () => clock ?? new Date(),
   getUser: async (request) => {
     const id = request.headers.get("x-demo-user") ?? current;
@@ -78,4 +86,5 @@ function Demo({ clanId }: { clanId: string }) {
 
 const clanId = await addSampleClan(call, new Date(), (at) => (clock = at));
 clock = null;
+await call("leader", "PUT", `/clans/${clanId}/game`, { id: SAMPLE_CLAN });
 createRoot(document.getElementById("root")!).render(<Demo clanId={clanId} />);
