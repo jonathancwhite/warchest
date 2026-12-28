@@ -6,7 +6,7 @@ import { readDark, type Rgba, type Text } from "./text.js";
 const isTitle = (word: RegExp, { width }: Rgba) => (t: Text) => word.test(t.text) && Math.abs(center(t) - width / 2) < width * 0.1;
 
 export type PetsShot = { eggshells: Rounded | null; gems: Rounded | null; /** Only known when all four are empty. */ emptySlots: number | null };
-/** The Pets tab. Pets themselves aren't counted: the list is too long for pictures. */
+/** The Pets tab. Its list of pets is too long for pictures, so they're counted from the Upgrade window (petCounts.ts). */
 export function readPets(picture: Rgba, { numbers, words }: Seen): PetsShot | null {
   const { width, height } = picture;
   const title = words.find((w) => w.y < height * 0.25 && isTitle(/^Pets$/, picture)(w));

@@ -1,9 +1,9 @@
 import { ImageUp, LoaderCircle, TriangleAlert, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { MAX_FORGE_LEVEL, MAX_SKILL_LEVEL, RARITIES, SKILLS, skillCost, type SkillKey } from "@shared/war/data";
+import { MAX_FORGE_LEVEL, MAX_SKILL_LEVEL, RARITIES, SKILLS, skillCost, type Rarity, type SkillKey } from "@shared/war/data";
 import type { Resources } from "@shared/war/resources";
-import { fill, gather, type Draft, type Found, type FoundMounts, type FoundSkill, type ShotField } from "@shared/shot/fill";
+import { fill, gather, type Draft, type Found, type FoundMounts, type FoundPets, type FoundSkill, type ShotField } from "@shared/shot/fill";
 import { MIN_WIDTH, READ_WIDTH, readShot, type Shot } from "@shared/shot/read";
 import { RARITY_DOT, rarityName, SkillPicture, StockInput } from "@/components/bits";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,7 @@ const SCREENS = [
   ["Main screen", "coins, gems, hammers, forge level and its timer"],
   ["Skills", "every level and copy, tickets and their price"],
   ["Pets", "eggshells, gems, and hatching slots when all four are empty"],
+  ["Pet upgrade", "how many pets you have to merge. Open a pet, tap Upgrade, then tap every tier so each shows its number. Close the window after, because pressing Upgrade again merges them"],
   ["Mounts", "winders, their price, and every mount when the whole list fits in the picture"],
 ] as const;
 
@@ -78,7 +79,7 @@ export function Screenshots({ r, onFill }: { r: Resources; onFill: (changes: Par
       else {
         const shot = readShot(picture.data, r.ownedSkills);
         if (shot) done.current.push({ shot, picture });
-        else problems.push(`${file.name} doesn't look like one of the four screens. Nothing was taken from it.`);
+        else problems.push(`${file.name} doesn't look like one of the five screens. Nothing was taken from it.`);
       }
     }
     setNotes(problems);
@@ -90,7 +91,7 @@ export function Screenshots({ r, onFill }: { r: Resources; onFill: (changes: Par
   };
 
   const unnamed = draft?.skills.filter((s) => !s.key).length ?? 0;
-  const unsure = draft ? draft.found.filter((f) => f.use && !f.sure).length + draft.skills.filter((s) => s.key && !(s.sure.key && s.sure.level && s.sure.copies)).length + (draft.mounts?.complete && !draft.mounts.sure ? 1 : 0) : 0;
+  const unsure = draft ? draft.found.filter((f) => f.use && !f.sure).length + draft.skills.filter((s) => s.key && !(s.sure.key && s.sure.level && s.sure.copies)).length + (draft.mounts?.complete && !draft.mounts.sure ? 1 : 0) + (draft.pets && !draft.pets.sure ? 1 : 0) : 0;
   const setFound = (field: ShotField, patch: Partial<Found>) => setDraft((d) => d && { ...d, found: d.found.map((f) => (f.field === field ? { ...f, ...patch } : f)) });
   const setSkill = (at: number, patch: Partial<FoundSkill>) => setDraft((d) => d && { ...d, skills: d.skills.map((s, i) => (i === at ? { ...s, ...patch } : s)) });
   const drop = (at: number) => setDraft((d) => d && { ...d, skills: d.skills.filter((_, i) => i !== at), icons: d.icons.filter((_, i) => i !== at) });
@@ -112,7 +113,7 @@ export function Screenshots({ r, onFill }: { r: Resources; onFill: (changes: Par
             <dl className="space-y-2.5">
               {SCREENS.map(([name, what]) => <div key={name} className="grid grid-cols-[6.5rem_1fr] gap-3"><dt className="font-medium">{name}</dt><dd className="text-muted-foreground">{what}</dd></div>)}
             </dl>
-            <p className="text-muted-foreground text-pretty">You still count pets and eggs by hand, and type in tech.</p>
+            <p className="text-muted-foreground text-pretty">You still count eggs by hand, and type in tech.</p>
           </div>
         )}
         {notes.map((note) => <p key={note} className="text-legendary flex gap-2.5 text-sm"><TriangleAlert className="mt-0.5 size-4 shrink-0" /> <span className="min-w-0 break-words">{note}</span></p>)}
@@ -125,6 +126,7 @@ export function Screenshots({ r, onFill }: { r: Resources; onFill: (changes: Par
               </ul>
             )}
             {draft.emptySlots && <p className="text-sm">All four hatching slots are empty.</p>}
+            {draft.pets && <PetsFound key={done.current.length} found={draft.pets} saved={r.pets} onChange={(patch) => setDraft((d) => d?.pets ? { ...d, pets: { ...d.pets, ...patch } } : d)} />}
             {draft.mounts && <MountsFound found={draft.mounts} onChange={(patch) => setDraft((d) => d?.mounts ? { ...d, mounts: { ...d.mounts, ...patch } } : d)} />}
             {draft.skills.length > 0 && (
               <div>
@@ -179,6 +181,38 @@ function FoundRow({ found, onChange }: { found: Found; onChange: (patch: Partial
       </span>
       <StockInput id={id} aria-label={label} {...box} disabled={!found.use} className={cn(!found.sure && UNSURE)} value={found.value} onChange={(value) => onChange({ value, sure: true, kept: false, shown: undefined })} />
     </li>
+  );
+}
+
+const names = (list: Rarity[]) => new Intl.ListFormat("en", { type: "conjunction" }).format(list.map(rarityName));
+
+/** The pets to merge by rarity. Tiers the picture has no number for are empty, and keep what was saved. */
+function PetsFound({ found, saved, onChange }: { found: FoundPets; saved: Resources["pets"]; onChange: (patch: Partial<FoundPets>) => void }) {
+  const { counts, untapped, unknown, selected, sure } = found;
+  // Which tiers the picture had a number for. It stays put while the boxes are changed.
+  const [read] = useState(() => RARITIES.filter((r) => counts[r] !== null));
+  const total = RARITIES.reduce((sum, r) => sum + (counts[r] ?? 0), 0);
+  const absent = RARITIES.filter((r) => !read.includes(r) && !untapped.includes(r) && saved[r]);
+  const shown = RARITIES.filter((r, i) => i < 6 || read.includes(r) || untapped.includes(r) || saved[r]);
+  return (
+    <fieldset className="space-y-3">
+      <legend className="text-sm font-medium">Pets</legend>
+      <p className="text-muted-foreground text-sm text-pretty">{total.toLocaleString("en-US")} to merge. The game leaves out pets that are equipped or locked, and the one you opened. If that one is a spare, add 1.</p>
+      {untapped.length > 0 && <p className="text-legendary text-sm text-pretty">The picture has no clear number for {names(untapped)}. Tap {untapped.length === 1 ? "that tier" : "those tiers"} in the game and add a new picture, or type it in.</p>}
+      {unknown.length > 0 && <p className="text-legendary text-sm text-pretty">The color of the tier with {unknown.map((n) => n.toLocaleString("en-US")).join(" and ")} wasn't clear. Type {unknown.length === 1 ? "it" : "them"} in the right box.</p>}
+      {absent.length > 0 && <p className="text-legendary text-sm text-pretty">The picture has no {names(absent)}, but you saved some before. Enter 0 if they're gone.</p>}
+      <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
+        {shown.map((r) => (
+          <label key={r} className="flex min-w-0 items-center gap-1.5 text-sm">
+            <span className={cn("size-2.5 shrink-0 rounded-full", RARITY_DOT[r])} />
+            <span className="min-w-0 flex-1 truncate">{rarityName(r)}</span>
+            <span className="w-15 shrink-0"><StockInput aria-label={`${rarityName(r)} pets in the picture`} placeholder={saved[r]?.toLocaleString("en-US") ?? "–"} className={cn("px-1.5", !sure && read.includes(r) && UNSURE)} max={999_999} value={counts[r]} onChange={(v) => onChange({ counts: { ...counts, [r]: v }, sure: true })} /></span>
+          </label>
+        ))}
+      </div>
+      <p className="text-muted-foreground text-xs text-pretty">A box left empty keeps what you saved.</p>
+      {!sure && <p className="text-legendary text-xs text-pretty">{selected !== null && selected !== total ? `Check these. The game says ${selected.toLocaleString("en-US")} are selected.` : "Check these"}</p>}
+    </fieldset>
   );
 }
 

@@ -106,7 +106,7 @@ function ResourceForm({ saved, updatedAt, reportedBy, other }: { saved: Resource
           <div data-guide="player" className="empty:hidden"><GameBuildCard memberId={other?.id ?? clan.memberId} own={!other} r={r} onFill={fillIn} /></div>
           <div data-guide="skills"><Skills {...parts} /></div>
           <Eggs {...parts} />
-          <Section title="Hatched pets" note="Count single pets, not rows. Five make one inventory row. They score when merged, on Days 3 and 5." total={totalOf(r.pets)}>
+          <Section title="Hatched pets" note="Count single pets, not rows, and leave out those you have equipped. A screenshot of a pet's Upgrade window fills them in. They score when merged, on Days 3 and 5." total={totalOf(r.pets)}>
             <ByRarity label="hatched pets" value={r.pets} onChange={(v) => set("pets", v)} />
           </Section>
           <Section title="Mounts" note="Summons and merges score on Days 2 and 4. Leave out the one you have equipped." total={totalOf(r.mounts)}>

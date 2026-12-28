@@ -51,6 +51,12 @@ Could not read: four more Turmoil pull requests (the fetch service was at its li
 
 - Skill upgrade: 2 copies a level from level 1, 3 from 6, 4 from 11, 5 from 15, 6 from 22, 7 from 26, 8 from 30 to 100. The same for every rarity (forgemaster.pro, skills/upgrades). All nine prices on a player's Skills tab from Dec 23, 2026 match.
 
+## Pets
+- 170 fresh pets of its own rarity take a pet from level 1 to 100, for every rarity up to Infinite (forgemaster.pro, pets/leveling, Dec 28, 2026).
+- The Upgrade window shows how many pets of each tier are selected, on a button for each tier, and their sum as "Selected". Pets that are equipped or locked can't be selected.
+- Selecting a tier takes all of it, also past the top level. On a player's picture from Dec 28, 2026, a common pet needing 16,946 had pets worth 442,600 selected.
+- Not seen yet: a tier that isn't selected, a tier above Epic, and whether a tier without pets has a button. The reader leaves such a tier empty and says so.
+
 ## Skills
 - 18 skills, three for each rarity from Common to Mythic. The game's Skills tab and the Fandom wiki both say 18.
 - forgemaster.pro lists 27. The other nine (Heroic, Infinite, Eternal) only drop after the third skill ascension.
