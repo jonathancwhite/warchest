@@ -3,6 +3,7 @@ import { PNG } from "pngjs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { fill, gather } from "../shared/shot/fill.js";
 import { readShot, type Shot } from "../shared/shot/read.js";
+import { drawPetCounts, type Drawing } from "./shots/petCounts.js";
 import { emptyResources, resourcesSchema } from "../shared/war/resources.js";
 
 /** Drawn by test/shots/make.ts. They stand in for real screenshots, which stay out of this repository. */
@@ -47,6 +48,29 @@ describe("reading a screenshot", () => {
   it.each(["mounts-long", "mounts-full", "mounts-scrolled"] as const)("knows that %s may not show every mount", (name) => {
     expect(shots[name]).toMatchObject({ kind: "mounts", winders: { value: 8_250 }, windersPerMount: { value: 44 }, mounts: { complete: false } });
   });
+  const pets = (drawing: Drawing) => {
+    const shot = readShot(drawPetCounts(drawing));
+    return shot?.kind === "petCounts" ? shot : null;
+  };
+  it("reads the number on every tier in a pet's Upgrade window", () => {
+    expect(pets({ tiers: [["common", 71], ["rare", 144], ["epic", 6]] })).toEqual({ kind: "petCounts", counts: { common: 71, rare: 144, epic: 6 }, untapped: [], unknown: [], selected: { value: 221, sure: true }, sure: true });
+    // A narrow phone, and digits that go under the circle around them.
+    expect(pets({ tiers: [["common", 385], ["rare", 139], ["epic", 52]], width: 750 })).toMatchObject({ counts: { common: 385, rare: 139, epic: 52 }, sure: true });
+  }, 20_000);
+  it("isn't sure of pets that don't add up, could add up in two ways, or have a color never seen", () => {
+    expect(pets({ tiers: [["common", 71], ["rare", 144]], selected: 216 })).toMatchObject({ counts: { common: 71, rare: 144 }, sure: false });
+    // 308 and 850 make as much as 808 and 350.
+    expect(pets({ tiers: [["common", 308], ["rare", 850]] })?.sure).toBe(false);
+    expect(pets({ tiers: [["common", 5], ["legendary", 9], ["mythic", 2]] })).toMatchObject({ counts: { common: 5, legendary: 9, mythic: 2 }, sure: false });
+  }, 20_000);
+  it("says which tier has no number, and doesn't make it 0", () => {
+    expect(pets({ tiers: [["common", null], ["rare", 35], ["epic", null]] })).toMatchObject({ counts: { rare: 35 }, untapped: ["common", "epic"], sure: true });
+    expect(pets({ tiers: [["common", 1_204], ["rare", 35]] })).toMatchObject({ counts: { rare: 35 }, untapped: ["common"], sure: false });
+  }, 20_000);
+  it("takes no pets from a window like it for something else", () => {
+    expect(pets({ tiers: [["common", 71], ["rare", 144]], title: "Mounts" })).toBeNull();
+    expect(pets({ tiers: [["common", 71], ["rare", 144]], toes: 2 })).toBeNull();
+  }, 20_000);
   it("takes nothing from any other picture", () => {
     const { width, height, data } = picture("pets");
     expect(readShot({ width, height, data: data.map((v, i) => (i % 4 === 3 ? 255 : 255 - v)) })).toBeNull();
@@ -77,6 +101,16 @@ describe("filling in from screenshots", () => {
     expect(resourcesSchema.parse({ ...r, ...fill(draft, r) }).mounts).toMatchObject({ common: 3, rare: 40, epic: null });
     expect(gather([shots.mounts, shots["mounts-long"]], r).mounts).toMatchObject({ complete: true, counts: { common: 8 } });
   });
+  it("fills in the pets of each tier, and keeps the saved number of a tier that isn't there", () => {
+    const r = resourcesSchema.parse({ pets: { common: 3, epic: 4, legendary: 2 } });
+    const one = readShot(drawPetCounts({ tiers: [["common", 71], ["rare", 144], ["epic", null]] }))!;
+    const draft = gather([one, shots.pets], r);
+    expect(draft.pets).toMatchObject({ untapped: ["epic"], selected: 215, sure: true, counts: { epic: null, legendary: null } });
+    expect(resourcesSchema.parse({ ...r, ...fill(draft, r) }).pets).toMatchObject({ common: 71, rare: 144, epic: 4, legendary: 2, ultimate: null });
+    // The tier that was missing, from a second picture.
+    const two = readShot(drawPetCounts({ tiers: [["common", null], ["rare", null], ["epic", 6]] }))!;
+    expect(gather([one, two], r).pets).toMatchObject({ untapped: [], sure: true, counts: { common: 71, rare: 144, epic: 6 } });
+  }, 20_000);
   it("keeps a saved number that the shortened one fits", () => {
     const draft = gather(all(), resourcesSchema.parse({ tickets: 72_431, coins: 2_100_000 }));
     expect(draft.found.find((f) => f.field === "tickets")).toMatchObject({ value: 72_431, kept: true });

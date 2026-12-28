@@ -11,6 +11,7 @@ import chromium from "@sparticuz/chromium";
 import { chromium as browserType } from "playwright-core";
 import { GUIDE_KEYS, PICTURES, type BattleView, type ClanDetail, type GameClanView, type Invite, type Me, type MemberResources, type Plan } from "../../shared/api.js";
 import { dayWindow, warDayNumber, warStart } from "../../shared/war/calendar.js";
+import { petPicture } from "./pet-picture.js";
 
 const APP = process.env.APP!.replace(/\/$/, "");
 /** Read from the event, not from a variable, because the workflow prints its variables. */
@@ -127,7 +128,22 @@ try {
   await page.getByRole("button", { name: "Add another picture" }).waitFor({ timeout: 60_000 });
   check((await page.getByLabel("Meat level in the picture").inputValue()) === "34" && (await page.getByRole("dialog").getByLabel("Hammers").inputValue()) === "7,348", "screenshots are read on a phone");
   check((await page.getByLabel("Common mounts in the picture").inputValue()) === "8", "and the mounts in them are counted");
+  await page.getByLabel("Screenshots", { exact: true }).setInputFiles(petPicture([["common", 71], ["rare", 144], ["epic", null]]));
+  await page.getByText("215 to merge.").waitFor({ timeout: 60_000 });
+  const petsIn = (tier: string) => page.getByLabel(`${tier} pets in the picture`).inputValue();
+  check((await petsIn("Common")) === "71" && (await petsIn("Rare")) === "144" && (await petsIn("Epic")) === "", "pets are read from a pet's Upgrade window, and a tier without a number stays empty");
+  const spill = await page.getByRole("dialog").evaluate((d) => Math.max(d.scrollWidth - d.clientWidth, document.documentElement.scrollWidth - document.documentElement.clientWidth));
+  check(spill <= 0, "what was read fits a phone");
+  mkdirSync("live-shots", { recursive: true });
+  await page.getByText("215 to merge.").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "live-shots/pets-read-phone.png" });
   check(sent.length === 0, "and nothing is sent while they are");
+  for (const skill of ["morale", "bomb"]) await page.getByLabel("Which skill, now Unnamed skill").first().selectOption(skill);
+  await page.getByRole("button", { name: "Fill in the form" }).click();
+  await page.getByRole("button", { name: "Save" }).last().click();
+  await page.getByText("Saved. Your leaders can see it now.").waitFor();
+  const { pets } = (await call<MemberResources>("leader", "GET", `${clan}/resources/me`)).body.data;
+  check(pets.common === 71 && pets.rare === 144 && pets.epic === null, "and saved once the member says so");
 
   const names = await until(async () => (await call<string[]>("nobody", "GET", "/pictures")).body, (list) => list.length >= PICTURES.length, 120);
   check(names.length === PICTURES.length, `${names.length} of ${PICTURES.length} pictures are saved`);

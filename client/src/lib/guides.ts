@@ -35,8 +35,9 @@ export const GUIDES: Record<GuideKey, GuideStep[]> = {
   ],
   resources: [
     { at: "screenshots", title: "Start with screenshots", text: "Pick pictures of your main screen, Skills, Pets and Mounts. The site reads the numbers and you check them. Your pictures stay on your device." },
+    { at: "screenshots", title: "Get your pets counted too", text: "In the game, open a pet, tap Upgrade, then tap every tier so each shows its number. Take the picture, then close that window. Pressing Upgrade again would merge them." },
     { at: "player", needs: true, title: "Match yourself to your player", text: "Your forge level and equipped skills can then come from forgemaster.pro." },
-    { at: "skills", title: "Type in the rest", text: "Eggs, pets and tech are typed by hand. Leave a box blank if you don't know, and enter 0 for none. 12.5k works too." },
+    { at: "skills", title: "Type in the rest", text: "Eggs and tech are typed by hand. Leave a box blank if you don't know, and enter 0 for none. 12.5k works too." },
     { at: "worth", title: "See what it's worth", text: "The war points you'd make by spending everything on each day. It changes as you type." },
     { at: "save", title: "Save, and your leaders see it", text: "Press Save once you've changed something. On a day when nothing did, press Nothing has changed, so they know it's current." },
   ],

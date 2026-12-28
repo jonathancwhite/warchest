@@ -1,16 +1,20 @@
 import type { Resources } from "../war/resources.js";
+import { readPetCounts, type PetCount } from "./petCounts.js";
 import { readMain, readMounts, readPets, type MainShot, type MountsShot, type PetsShot } from "./screens.js";
 import { readSkills, type SkillsShot } from "./skills.js";
 import type { Grey } from "./shape.js";
 import { readTexts, whiteness, type Rgba } from "./text.js";
 
-export type Shot = ({ kind: "skills" } & SkillsShot) | ({ kind: "pets" } & PetsShot) | ({ kind: "mounts" } & MountsShot) | ({ kind: "main" } & MainShot);
+export type Shot = ({ kind: "skills" } & SkillsShot) | ({ kind: "pets" } & PetsShot) | ({ kind: "petCounts" } & PetCount) | ({ kind: "mounts" } & MountsShot) | ({ kind: "main" } & MainShot);
 /** Pictures are read at this width at most. Narrower than the second, and the numbers are too small to trust. */
 export const READ_WIDTH = 1320;
 export const MIN_WIDTH = 700;
 
 /** Finds out which screen of the game a picture shows, and reads it. Null when it is none of them. */
 export function readShot(picture: Rgba, saved?: Resources["ownedSkills"]): Shot | null {
+  // This window lies over the Pets tab, and checks its own numbers.
+  const counted = readPetCounts(picture);
+  if (counted) return { kind: "petCounts", ...counted };
   const grey = whiteness(picture);
   const shot = readOnce(picture, grey, 128, saved);
   // A second look with a stricter idea of white. A number that comes out different is one to check.
